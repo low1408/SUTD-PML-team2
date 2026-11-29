@@ -117,7 +117,7 @@ class CallScriptTests(unittest.TestCase):
         self.assertEqual((code, sleeps), (1, []))
 
     def test_the_smoke_step_retries_health_and_posts_once(self):
-        text = (ROOT / ".github" / "workflows" / "deploy.yml").read_text(encoding="utf-8")
+        text = (ROOT / ".github" / "actions" / "serve-model" / "action.yml").read_text(encoding="utf-8")
         self.assertIn("call --retries 4 GET /health", text)
         self.assertNotIn("call --retries 4 POST", text)
 

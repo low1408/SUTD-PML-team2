@@ -1,0 +1,577 @@
+# Workflow 3: the model. Train it, see where the training is, review and release it, or reject / stop a run.
+#
+# Pick ONE `step`; only the fields for that step are used (each field's label starts with the step it belongs to).
+#   status           where is the training, and which run is waiting for you (also shown at the top of every other step)
+#   train            copy the real data once and start a training run (2 to 3 hours in AWS; this job ends when it has started)
+#   release          after you reviewed the model in MLflow: promote the version, approve the run, wait for the publish, serve it
+#   reject           say no to the model a run is waiting with
+#   stop-run         end a run on purpose (for example an old run that still waits)
+#   collect-results  copy the aggregate results from S3 into the repository as a pull request (once, at the very end)
+#
+# Two different things are asked for by `release` and they look alike: the MODEL VERSION (a short number, such as 2, shown in
+# MLflow) and the pipeline RUN ID (a long id such as 9ded0b85-79a4-..., shown by `status`). The check job names both before it
+# changes anything.
+#
+# Promote and approve stay two separate jobs that run under different task roles (the two-role control of the release).
+# Every AWS job logs in again, so no job outlives the one-hour AWS login; the training itself is never followed here.
+name: 3. Model · train, release, status
+run-name: 3 Model · ${{ inputs.step }} · ${{ inputs.environment }}${{ inputs.run_id && format(' · run {0}', inputs.run_id) || '' }}${{ inputs.release_model_version && format(' · model v{0}', inputs.release_model_version) || '' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Which environment (staging and prod wait for their reviewers)
+        type: choice
+        options: [dev, staging, prod]
+        default: dev
+      region:
+        description: AWS region
+        type: choice
+        options: [environment default, ap-southeast-1, ap-southeast-2]
+        default: environment default
+      step:
+        description: "WHAT TO DO. status = where is the training. train = start a training run. release = promote + approve + publish + serve. reject = say no. stop-run = end a run. collect-results = results into a pull request."
+        type: choice
+        options: [status, train, release, reject, stop-run, collect-results]
+        default: status
+      train_force_prepare:
+        description: "[train] Prepare the data again (untick to reuse the data already prepared in S3)"
+        type: boolean
+        default: false
+      release_model_version:
+        description: "[release] MODEL VERSION you reviewed in MLflow: a whole number such as 2 (not the run id)"
+        default: ""
+      run_id:
+        description: "[release, reject, stop-run] pipeline RUN ID, the long id from `status` (empty is fine when exactly one run is waiting)"
+        default: ""
+      collect_dry_run:
+        description: "[collect-results] List what would be collected and stop (no branch, no pull request)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write   # OIDC token for AWS; no stored credentials
+
+# One AWS operation at a time per environment; a status call does not wait in the queue.
+concurrency:
+  group: aws-ops-${{ inputs.environment }}-${{ inputs.step == 'status' && github.run_id || 'lock' }}
+  cancel-in-progress: false
+
+env:
+  ENVIRONMENT: ${{ inputs.environment }}
+  CONFIRM_PROD: ${{ inputs.environment == 'prod' && 'yes' || '' }}
+  TAG: ${{ github.sha }}
+  REUSE_IMAGES: "yes"   # a commit that changed nothing in an image reuses the newest images (scripts/aws_image_tag.py)
+  BUDGET_EMAIL: ${{ vars.BUDGET_EMAIL }}
+  ALERT_EMAIL: ${{ vars.ALERT_EMAIL }}
+
+jobs:
+  # ---- Start of every run: what will happen and what was understood (no AWS)
+  overview:
+    name: What this run will do
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Draw the stages and echo the fields
+        env:
+          STEP: ${{ inputs.step }}
+          VERSION: ${{ inputs.release_model_version }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          {
+            python scripts/render_stages.py model "$STEP" --title "Model · $STEP · $ENVIRONMENT"
+            echo
+            case "$STEP" in
+              release|reject|stop-run)
+                echo "| Field | What this run understood |"
+                echo "|---|---|"
+                echo "| Environment | \`$ENVIRONMENT\` |"
+                [ "$STEP" != release ] || echo "| Model version to promote | ${VERSION:+\`$VERSION\`}${VERSION:-**empty: this will stop at the first job**} |"
+                echo "| Pipeline run id | ${RUN_ID:+\`$RUN_ID\`}${RUN_ID:-empty (fine when exactly one run is waiting)} |"
+                [ "$STEP" != release ] || echo "| After the publish | the model is served on Lambda and smoke-tested |" ;;
+            esac
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # ---- Read-only: where is the pipeline (table and diagram of the runs), at the start of every step
+  situation:
+    name: "1 · Where the pipeline is"
+    needs: overview
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0   # the image tag is chosen by comparing this commit with the ones that have images
+          persist-credentials: false
+
+      - uses: ./.github/actions/aws-environment
+        with:
+          environment: ${{ inputs.environment }}
+          region: ${{ inputs.region }}
+          default-region: ${{ vars.AWS_REGION }}
+          account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          requirements-file: requirements/ci.txt
+
+      - name: Show the pipeline runs and what to do next
+        env:
+          RUN_ID: ${{ inputs.run_id }}
+        shell: bash   # -o pipefail: a failure before the pipe must fail the step
+        run: python scripts/aws_run_overview.py overview --stack "sepsis-$ENVIRONMENT" --region "$AWS_REGION" --run-id "$RUN_ID" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # ---- train
+  train:
+    name: "2 · Copy the data and start the run"
+    needs: situation
+    if: inputs.step == 'train'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0   # the image tag is chosen by comparing this commit with the ones that have images
+          persist-credentials: false
+
+      - uses: ./.github/actions/aws-environment
+        id: target
+        with:
+          environment: ${{ inputs.environment }}
+          region: ${{ inputs.region }}
+          default-region: ${{ vars.AWS_REGION }}
+          account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          requirements-file: requirements/training.txt
+
+      - name: Images for this commit (skipped when they already exist)
+        uses: ./.github/actions/build-images
+        with:
+          environment: ${{ inputs.environment }}
+
+      # The real data is copied once (a marker), MLflow is switched on if it is off, the pipeline is started and not followed.
+      - name: Copy the data, switch MLflow on and start the pipeline
+        env:
+          FORCE_PREPARE: ${{ inputs.train_force_prepare }}
+        run: bash scripts/aws_deploy.sh retrain
+
+      - name: Show the run that started
+        shell: bash   # -o pipefail: a failure before the pipe must fail the step
+        run: python scripts/aws_run_overview.py overview --stack "sepsis-$ENVIRONMENT" --region "$AWS_REGION" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # ---- release and reject start with the same check: which run is meant?
+  check:
+    name: "2 · Check which run"
+    needs: situation
+    if: inputs.step == 'release' || inputs.step == 'reject'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ${{ inputs.environment }}
+    outputs:
+      run_id: ${{ steps.resolve.outputs.run_id }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0   # the image tag is chosen by comparing this commit with the ones that have images
+          persist-credentials: false
+
+      # Before any login: the two look-alike fields are the usual mistake.
+      - name: Check the fields
+        env:
+          STEP: ${{ inputs.step }}
+          VERSION: ${{ inputs.release_model_version }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          if [ "$STEP" = release ]; then
+            case "$VERSION" in
+              '') echo "Enter the model VERSION you reviewed (a whole number such as 2). It is in the MLflow model page and in the approval e-mail." >&2; exit 1 ;;
+              *[!0-9]*) echo "'$VERSION' is not a model version. A version is a short whole number such as 2. If that is a pipeline RUN ID, put it in the run id field instead." >&2; exit 1 ;;
+            esac
+          fi
+          case "$RUN_ID" in
+            *[!0-9]*|'') ;;
+            *) echo "'$RUN_ID' is only digits, so it looks like a model version. The run id is the long id from the status step (for example 9ded0b85-79a4-...)." >&2; exit 1 ;;
+          esac
+
+      - uses: ./.github/actions/aws-environment
+        with:
+          environment: ${{ inputs.environment }}
+          region: ${{ inputs.region }}
+          default-region: ${{ vars.AWS_REGION }}
+          account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          requirements-file: requirements/ci.txt
+
+      # Exactly one run must wait (or the named one must). With several and no name it stops here, before anything is promoted.
+      - name: Find the run that is waiting for approval
+        id: resolve
+        env:
+          RUN_ID: ${{ inputs.run_id }}
+        shell: bash   # -o pipefail: a failure before the pipe must fail the step
+        run: python scripts/aws_run_overview.py resolve --stack "sepsis-$ENVIRONMENT" --region "$AWS_REGION" --run-id "$RUN_ID" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # ---- release, one job per stage
+  promote:
+    name: "3 · Promote model v${{ inputs.release_model_version }}"
+    needs: check
+    if: inputs.step == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0   # the image tag is chosen by comparing this commit with the ones that have images
+          persist-credentials: false
+
+      - uses: ./.github/actions/aws-environment
+        with:
+          environment: ${{ inputs.environment }}
+          region: ${{ inputs.region }}
+          default-region: ${{ vars.AWS_REGION }}
+          account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          requirements-file: requirements/ci.txt
+
+      - name: Images for this commit (skipped when they already exist)
+        uses: ./.github/actions/build-images
+        with:
+          environment: ${{ inputs.environment }}
+
+      # The version is promoted by a task that runs under the approver role, a different principal from the trainer.
+      - name: Promote as a task under the approver role
+        env:
+          MODEL_VERSION: ${{ inputs.release_model_version }}
+          REQUIRE_REAL_DATA: "true"
+          REVIEWED_BY: ${{ github.actor }}
+        run: bash scripts/aws_deploy.sh promote-task
+
+  approve:
+    name: "4 · Approve run ${{ needs.check.outputs.run_id }}"
+    needs: [check, promote]
+    if: inputs.step == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0   # the image tag is chosen by comparing this commit with the ones that have images
+          persist-credentials: false
+
+      - uses: ./.github/actions/aws-environment
+        with:
+          environment: ${{ inputs.environment }}
+          region: ${{ inputs.region }}
+          default-region: ${{ vars.AWS_REGION }}
+          account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          requirements-file: requirements/ci.txt
+
+      - name: Answer the pipeline approval
+        env:
+          DECISION: approve
+          EXECUTION: ${{ needs.check.outputs.run_id }}
+          REASON: ""
+          DECIDED_BY: ${{ github.actor }}
+        run: bash scripts/aws_deploy.sh approve-run
+
+  publish:
+    name: "5 · Evaluate once and publish"
+    needs: [check, approve]
+    if: inputs.step == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0   # the image tag is chosen by comparing this commit with the ones that have images
+          persist-credentials: false
+
+      - uses: ./.github/actions/aws-environment
+        with:
+          environment: ${{ inputs.environment }}
+          region: ${{ inputs.region }}
+          default-region: ${{ vars.AWS_REGION }}
+          account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          requirements-file: requirements/ci.txt
+
+      # The frozen evaluation and the write-once publish take minutes; this follows that run and fails if it does not succeed.
+      - name: Wait for the evaluation and the publish
+        env:
+          RUN_ID: ${{ needs.check.outputs.run_id }}
+        shell: bash   # -o pipefail: a failure before the pipe must fail the step
+        run: python scripts/aws_pipeline_status.py wait --stack "sepsis-$ENVIRONMENT" --region "$AWS_REGION" --run-id "$RUN_ID" --timeout-minutes 40 | tee -a "$GITHUB_STEP_SUMMARY"
+
+  serve:
+    name: "6 · Serve the model"
+    needs: publish
+    if: inputs.step == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0   # the image tag is chosen by comparing this commit with the ones that have images
+          persist-credentials: false
+
+      - uses: ./.github/actions/aws-environment
+        with:
+          environment: ${{ inputs.environment }}
+          region: ${{ inputs.region }}
+          default-region: ${{ vars.AWS_REGION }}
+          account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          requirements-file: requirements/training.txt
+
+      - name: Images for this commit (skipped when they already exist)
+        uses: ./.github/actions/build-images
+        with:
+          environment: ${{ inputs.environment }}
+
+      - name: Publish the promoted model and serve it, then smoke test
+        uses: ./.github/actions/serve-model
+        with:
+          model-version: ${{ inputs.release_model_version }}
+
+      - name: Remember that this model is served
+        env:
+          STAGES: serve
+        run: bash scripts/aws_deploy.sh record-state
+
+  # ---- reject and stop
+  reject:
+    name: "3 · Reject run ${{ needs.check.outputs.run_id }}"
+    needs: check
+    if: inputs.step == 'reject'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0   # the image tag is chosen by comparing this commit with the ones that have images
+          persist-credentials: false
+
+      - uses: ./.github/actions/aws-environment
+        with:
+          environment: ${{ inputs.environment }}
+          region: ${{ inputs.region }}
+          default-region: ${{ vars.AWS_REGION }}
+          account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          requirements-file: requirements/ci.txt
+
+      - name: Answer the pipeline approval with a rejection
+        env:
+          DECISION: reject
+          EXECUTION: ${{ needs.check.outputs.run_id }}
+          REASON: rejected from the Actions form by ${{ github.actor }}
+          DECIDED_BY: ${{ github.actor }}
+        run: bash scripts/aws_deploy.sh approve-run
+
+  stop:
+    name: "2 · Stop run ${{ inputs.run_id }}"
+    needs: situation
+    if: inputs.step == 'stop-run'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0   # the image tag is chosen by comparing this commit with the ones that have images
+          persist-credentials: false
+
+      - name: Check that a run id was given
+        env:
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          [ -n "$RUN_ID" ] || { echo "Enter the pipeline RUN ID to stop (the status step lists them). Without one this would stop the newest run." >&2; exit 1; }
+
+      - uses: ./.github/actions/aws-environment
+        with:
+          environment: ${{ inputs.environment }}
+          region: ${{ inputs.region }}
+          default-region: ${{ vars.AWS_REGION }}
+          account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          requirements-file: requirements/ci.txt
+
+      - name: Stop that run
+        env:
+          RUN_ID: ${{ inputs.run_id }}
+        shell: bash   # -o pipefail: a failure before the pipe must fail the step
+        run: python scripts/aws_pipeline_status.py stop --stack "sepsis-$ENVIRONMENT" --region "$AWS_REGION" --run-id "$RUN_ID" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # ---- collect-results: the aggregate results become a pull request
+  collect:
+    name: "2 · Collect the results and open a pull request"
+    needs: situation
+    if: inputs.step == 'collect-results'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: write         # push the results branch
+      pull-requests: write    # open the pull request
+      id-token: write         # OIDC token for AWS; no stored credentials
+    steps:
+      - name: Check the inputs
+        env:
+          EXECUTION: ${{ inputs.run_id }}
+          MODEL_VERSION: ${{ inputs.release_model_version }}
+        run: |
+          if [ -n "$EXECUTION" ] && ! [[ "$EXECUTION" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "the run id may only contain letters, digits, dot, dash and underscore" >&2
+            exit 1
+          fi
+          case "$MODEL_VERSION" in *[!0-9]*) echo "model version must be a whole number" >&2; exit 1 ;; esac
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: true   # the push of the results branch uses this token
+
+      - uses: ./.github/actions/aws-environment
+        with:
+          environment: ${{ inputs.environment }}
+          region: ${{ inputs.region }}
+          default-region: ${{ vars.AWS_REGION }}
+          account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          requirements-file: requirements/ci.txt
+
+      - name: Collect the aggregate results from S3
+        id: collect
+        env:
+          EXECUTION: ${{ inputs.run_id }}
+          MODEL_VERSION: ${{ inputs.release_model_version }}
+          DRY_RUN: ${{ inputs.collect_dry_run }}
+        run: |
+          args=(--stack "sepsis-$ENVIRONMENT" --region "$AWS_REGION")
+          [ -z "$EXECUTION" ] || args+=(--execution "$EXECUTION")
+          [ -z "$MODEL_VERSION" ] || args+=(--model-version "$MODEL_VERSION")
+          # The newest drift report's metrics are always taken (run workflow 4 first). fig_failure_examples.png shows individual
+          # stays and is never taken from here: the team collects it by hand, once it has agreed to.
+          [ "$DRY_RUN" != true ] || args+=(--dry-run)
+          python scripts/collect_results.py "${args[@]}"
+
+      # The same rule as the CI workflow: nothing that looks like patient data or a model may be committed, and nothing
+      # outside the two results folders may change.
+      - name: Check what changed before committing
+        if: inputs.collect_dry_run != true
+        run: |
+          git add -A reports/results reports/results_test
+          changed="$(git diff --cached --name-only)"
+          if [ -z "$changed" ]; then echo "Nothing changed since the last collection."; exit 0; fi
+          echo "$changed"
+          outside="$(echo "$changed" | grep -v -E '^reports/results(_test)?/' || true)"
+          if [ -n "$outside" ]; then echo "Unexpected files:"; echo "$outside"; exit 1; fi
+          forbidden="$(echo "$changed" | grep -E '\.(psv|joblib|pkl|pickle|parquet)$|^data/|^artifacts/|replay|ward-|held_out|split_manifest' || true)"
+          if [ -n "$forbidden" ]; then echo "These files must not be committed:"; echo "$forbidden"; exit 1; fi
+
+      - name: Commit, push and open the pull request
+        if: inputs.collect_dry_run != true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXECUTION: ${{ steps.collect.outputs.execution }}
+          VERSION: ${{ steps.collect.outputs.version }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if git diff --cached --quiet; then
+            echo "### Nothing to commit" >> "$GITHUB_STEP_SUMMARY"
+            echo "The bucket holds the same results as the last collection." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          branch="results/${EXECUTION:0:8}-$(date -u +%Y%m%d-%H%M)"
+          git switch -c "$branch"
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Results of pipeline run ${EXECUTION:0:8} (model v${VERSION:-?}) from AWS" \
+                      -m "Aggregate outputs only, collected by workflow 3. See reports/results/PROVENANCE.md."
+          git push -q origin "$branch"
+          {
+            echo "## Results of pipeline run \`$EXECUTION\` (model version ${VERSION:-unknown})"
+            echo
+            echo "Collected from the private artifact bucket by workflow 3, step **collect-results** ($RUN_URL)."
+            echo "Aggregate outputs only: the model, the prepared data, per-patient files, ward replays and the Evidently report page are never copied."
+            echo "Bucket name and AWS account id are replaced by placeholders in text files."
+            echo
+            echo "- \`reports/results/\`: report tables and figures, \`run/\` selection files, \`tuning/\`, \`registry.json\` (the approval record), \`monitoring/metrics.json\`"
+            echo "- \`reports/results_test/evaluation_metrics.json\`: the one frozen test evaluation"
+            echo "- \`reports/results/PROVENANCE.md\`: the run, the commit, the SHA-256 of every file, and what was skipped and why"
+            echo
+            echo "### Before merging"
+            echo "- [ ] Open the figures: none shows anything that should not be public"
+            echo "- [ ] The numbers match what the MLflow UI shows for this run"
+            echo "- [ ] The checks ran (if none appear, close and reopen this pull request once)"
+          } > /tmp/pr_body.md
+          if ! gh pr create --base main --head "$branch" --title "Results of pipeline run ${EXECUTION:0:8} from AWS" --body-file /tmp/pr_body.md; then
+            {
+              echo "### The branch was pushed but the pull request could not be opened"
+              echo "Enable Settings -> Actions -> General -> *Allow GitHub Actions to create and approve pull requests*, or open it yourself:"
+              echo "https://github.com/$REPOSITORY/compare/main...$branch?expand=1"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+  # ---- End of every run: what happened
+  summary:
+    name: What happened
+    needs: [overview, situation, train, check, promote, approve, publish, serve, reject, stop, collect]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Draw the result and say what to do next
+        env:
+          STEP: ${{ inputs.step }}
+          SITUATION: ${{ needs.situation.result }}
+          TRAIN: ${{ needs.train.result }}
+          CHECK: ${{ needs.check.result }}
+          PROMOTE: ${{ needs.promote.result }}
+          APPROVE: ${{ needs.approve.result }}
+          PUBLISH: ${{ needs.publish.result }}
+          SERVE: ${{ needs.serve.result }}
+          REJECT: ${{ needs.reject.result }}
+          STOP: ${{ needs.stop.result }}
+          COLLECT: ${{ needs.collect.result }}
+          RUN: ${{ needs.check.outputs.run_id }}
+          VERSION: ${{ inputs.release_model_version }}
+        run: |
+          {
+            python scripts/render_stages.py model "$STEP" --table --title "Result · $STEP · $ENVIRONMENT" \
+              --result "situation=$SITUATION" --result "train=$TRAIN" --result "check=$CHECK" --result "promote=$PROMOTE" \
+              --result "approve=$APPROVE" --result "publish=$PUBLISH" --result "serve=$SERVE" --result "reject=$REJECT" \
+              --result "stop=$STOP" --result "collect=$COLLECT"
+            echo
+            echo "### Next"
+            case "$STEP" in
+              status) echo "- Read the table above. If a run waits, review its model in MLflow, then run this workflow with step **release**." ;;
+              train) echo "- Training runs in AWS (2 to 3 hours). Run step **status** to look. When a run waits for approval, review the model in MLflow, then step **release**." ;;
+              release)
+                if [ "$SERVE" = success ]; then echo "- Released and served. Run workflow **4** (demo and monitor)."
+                elif [ "$CHECK" != success ]; then echo "- The check stopped before anything was changed. Read its message: it names the fields to fix or the runs to choose from."
+                elif [ "$PROMOTE" != success ]; then echo "- Promote failed, so nothing was approved. Check the model version and that the model passed the gates (read the job log)."
+                elif [ "$APPROVE" != success ]; then echo "- The model v${VERSION:-?} is promoted but the approval was not answered. Fix the cause, then run **release** again with the same run id."
+                elif [ "$PUBLISH" != success ]; then echo "- The evaluation or the publish did not finish. Run step **status** for the failed step."
+                else echo "- The model is published. Serving was skipped or failed: run workflow **2** with action **deploy**."
+                fi ;;
+              reject) echo "- The run was rejected and ends. Run step **status** to confirm." ;;
+              stop-run) echo "- The run was stopped. Run step **status** to confirm." ;;
+              collect-results) echo "- Open the pull request it created (or the dry-run list above) and review the figures before merging." ;;
+            esac
+          } >> "$GITHUB_STEP_SUMMARY"

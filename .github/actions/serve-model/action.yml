@@ -1,0 +1,35 @@
+name: Publish the promoted model and serve it
+description: >-
+  Copy the promoted, approved model to its write-once place in S3 with its SHA-256, point the Lambda function at it through the
+  stack (the alarm-gated alias rolls back on errors), then smoke-test the API. Needs AWS credentials (after aws-environment), a
+  deployed stack, and the job's ENVIRONMENT, TAG, CONFIRM_PROD, BUDGET_EMAIL and ALERT_EMAIL variables.
+inputs:
+  model-version:
+    description: Published model version to serve (empty = the newest approved one)
+    required: false
+    default: ""
+  model-uri:
+    description: Registry URI of the model (empty = the default, the production alias)
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Publish the promoted model and serve it
+      shell: bash
+      env:
+        MODEL_VERSION: ${{ inputs.model-version }}
+        MODEL_URI: ${{ inputs.model-uri }}
+      run: |
+        bash scripts/aws_deploy.sh publish
+        bash scripts/aws_deploy.sh serve
+
+    # The canary inside the stack update already rolled back on errors; this checks the result. The first request after a deploy
+    # loads the model and can exceed the function timeout (a 502), so /health is tried again; it also warms the function for the
+    # /predict call that follows.
+    - name: Smoke test the deployed API
+      shell: bash
+      run: |
+        bash scripts/aws_deploy.sh call --retries 4 GET /health
+        bash scripts/aws_deploy.sh call POST /predict \
+          '{"stays": [{"patient_id": "smoke-1", "hours": [{"ICULOS": 1, "HR": 92}, {"ICULOS": 2, "HR": 118}]}]}'

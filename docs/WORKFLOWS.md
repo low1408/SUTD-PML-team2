@@ -1,148 +1,123 @@
-# Workflows: what each option does
+# Workflows: four of them, and what each choice does
 
-Thirteen workflows, one page. The display-name prefixes group them by lifecycle. **Automatic** ones start by themselves; every other workflow is started by hand
-(**Actions → the workflow → Run workflow**), and the automatic ones also have a Run workflow button. For the click order see
-[RUN-ORDER.md](RUN-ORDER.md); for what CI runs see [cicd.md](cicd.md).
+There are four workflows in `.github/workflows/`. Only the first starts by itself; the other three are one form each, where you pick
+**one choice** (`action` or `step`) and fill only the fields whose label starts with that choice.
 
-Every AWS manual workflow takes **environment** (`dev`, `staging`, `prod`; staging and prod wait for their reviewers) and
-**region** (`environment default`, `ap-southeast-1`, `ap-southeast-2`). The `tests` workflow has only its `run_everything`
-switch. Its automatic image prebuild always targets dev and runs only on qualifying pushes to main.
-AWS workflows serialize by environment, so two operations in the same environment do not overlap even when they select
-different regions.
-
-## 1. The workflows at a glance
-
-| Group | Workflow | Starts | Needs AWS | Changes AWS? | Use it to |
-|---|---|---|---|---|---|
-| **1 CI** | **tests** | pull request, push to main, weekly; also by hand | no (image prebuild uses AWS on main) | no (image prebuild writes images only) | Lint, test, scan; prebuild images when needed |
-| **2 Env** | **deploy** | by hand | yes | **yes** | Create or update the stack, serve a model, start training |
-| **2 Env** | **power** | by hand | yes | verifies, starts or stops services | Check the deployment, see costs, start or stop billable tools |
-| **2 Env** | **teardown** | by hand | yes | **deletes** | Plan or perform a removal |
-| **3 Model** | **pipeline** | by hand | yes | starts, stops a training run | Train on real data; check or stop a run |
-| **3 Model** | **model-release** | by hand | yes | model alias and pipeline decision | Promote a version, then approve or reject the waiting run |
-| **3 Model** | **collect-results** | by hand, once, at the very end | yes | no (opens a pull request) | Pull the aggregate results from S3 into the repo for the report |
-| **5 Release** | **1 build and train** | by hand | yes | same as deploy | Deploy and start the real-data run, then stop (the training is not followed) |
-| **5 Release** | **2 approve and serve** | by hand | yes | model alias, pipeline decision, serves the model | Promote, answer the approval, wait for the publish, deploy (serve). Needs `model_version` |
-| **5 Release** | **3 demo and monitor** | by hand | yes | writes reports to S3 | Traffic through the API, Evidently reference, then the first drift report |
-| **4 Ops** | **demo** | by hand | yes | writes a page to S3 | Replay stays through the live API |
-| **4 Ops** | **monitor** | by hand | yes | writes reports to S3 | Build the Evidently reference, make the drift report |
-| **4 Ops** | **performance** | by hand | yes | API requests and logs | Bounded Locust load against the deployed API using temporary Hospital B payloads |
-
-## 2. deploy: option → what happens
-
-| `mode` | `retrain` | `dry_run` | Result |
+| # | Workflow (Actions tab) | Starts | What it is for |
 |---|---|---|---|
-| `auto` | `auto` | off | The plan compares this commit with what each stage last did and runs only what is needed: **stack** (images first when the stack already exists, so a changed service command never meets an old image; then the stack update; then wait until MLflow and Evidently are healthy), **retrain** (start a real-data run), **serve** (publish the approved model, update Lambda, smoke test). Then verify and the state record |
-| `auto` | `no` | off | Same, but **never** starts training. Safe default after a model exists |
-| `auto` | `yes` | off | Same, plus a new training run (skipped if one is already running or the stack does not exist) |
-| any | any | **on** | Prints the plan table in the run summary and executes nothing |
-| `stack and images only` | n/a | off | Images and stack only. No serving, no training. The first click on a new account |
-| `full deploy` | `auto` | off | Stack, then serve the newest approved model. **Fails in seconds** if no approved model is published. Trains only if no model exists |
+| **1** | **1. CI · test and build images** | by itself on pull requests and pushes to main, weekly; also by hand | Lint, tests, security scans; builds the commit-tagged images when the change needs them |
+| **2** | **2. Environment · deploy, tools, check, teardown** | by hand | Create or update the AWS environment, switch the tools on and off, check it, remove it |
+| **3** | **3. Model · train, release, status** | by hand | Start a training run, see where it is, review and release the model, reject or stop a run, collect the results |
+| **4** | **4. Demo · replay and monitor** | by hand | Send traffic through the served model, build the Evidently reference, make the drift report, run a load test |
 
-| Other input | Effect |
-|---|---|
-| `force_prepare` | With a retrain: prepare the data again even though the stored data has the same settings (after changing the preparation code) |
-| `model_version` | With serve: serve this published version. Empty = the newest approved one |
-| `model_uri` | SageMaker MLflow App only; ignored when MLflow runs on ECS |
+## What you see while a run happens
 
-Output: the **Deploy plan** table (stage, yes/no, why) and a **Next** list in the run summary; on failure a diagnosis of stack events and
-stopped tasks. A run that finishes green records its state in S3.
+Every run of 2, 3 and 4 is built to be read on the run page:
 
-## 3. pipeline: option → what happens
+* **The run title** says what was chosen: for example `3 Model · release · dev · run 9ded0b85-… · model v2`.
+* **The first job, "What this run will do"**, draws the stages of the choice as a diagram and echoes the fields it understood (for
+  a release: the model version and the run id), so a wrong field is visible before anything changes.
+* **Each stage is a job** with a numbered name ("3 · Promote model v2", "4 · Approve run 9ded0b85…"). GitHub draws these as a graph
+  on the run page and colours them while they run; a stage that is not part of your choice is greyed out and skipped.
+* **Workflow 3 starts with "1 · Where the pipeline is"**: a table of the latest training runs (id, status, step, started) and a
+  diagram of the run's stages with the finished ones green and the current one amber, plus what to do next. This is the overall view.
+* **The last job, "What happened"**, draws the same diagram again coloured by result, lists each stage as done, FAILED or not
+  reached, and says what to do next.
 
-| `action` | Result |
-|---|---|
-| `start` | Builds the images for this commit (reused if they exist), copies the data (PhysioNet only, once), starts the run, **and ends**. The run continues in AWS for hours and emails you at the approval step. The green tick only means "started" |
-| `status` | Prints the latest run: its step, age, failure reason, and the Fargate tasks running now (what bills) |
-| `stop` | Stops the running run; Step Functions also stops the Fargate task it started |
+Click a job to see its steps; the diagrams are in the **Summary** tab of the run.
 
-| Option (with `start`) | Effect |
-|---|---|
-| `data_source = physionet` | The real data (40,336 stays), copied once from the open-data bucket; the real-data gates apply |
-| `data_source = synthetic` | A small generated fixture, a rehearsal. A model from it cannot be promoted with `require_real_data` |
-| `data_source = physionet-web` | The real data downloaded over HTTPS instead (slower) |
-| `prepare` ticked / unticked | Build the data first / reuse what is in S3. The build skips itself when the stored data has the same source, limit and seed |
-| `limit` | PhysioNet only: stays per hospital to use, `0` = all |
-| `trials` | Tuning trials per model, `0` = keep the default settings |
-| `instance_type` | SageMaker only; ignored on ECS |
+## 2. Environment: the `action` choice
 
-## 4. Reviewing and serving
-
-| Workflow | Option | Effect |
+| `action` | What it does | Fields it uses |
 |---|---|---|
-| **model-release** | `operation = promote` | Enter `model_version` (digits only); records the reviewer and moves `@production`. Refuses an unregistered version or one registered by the same principal |
-| | `require_real_data` ticked | Promotion refuses a version trained on the synthetic fixture |
-| | `operation = answer approval`, `decision = approve` | Releases the waiting run: the frozen evaluation, then publishes to `models/vN/` with `registry.json` |
-| | `decision = reject` | Ends the run and stores the reason |
-| | `execution` | Approval only. Run id from the email; empty means the only run waiting |
-| **demo** | `mode = ward` (default) | The replay page: a few stays in beds, scored hour by hour through the live API, written to the private bucket `reports/demo/<time>/`. **At most 24 beds** (a limit in `ward.py` for a readable page) and always the same seeded mix. Each stay is one request, so one prediction-log row |
-| | `mode = traffic` | Sends many different stays through `/score` and makes **no page**: only the service's own prediction log grows. Use it to give **monitor** the 200 or more requests it needs |
-| | `split = validation` | Hospital A validation stays. Safe before the freeze |
-| | `split = internal_test` or `external_test` | Hospital A test or hospital B. **Refused** unless the served model has a recorded frozen evaluation |
-| | `beds` | ward only: how many stays are on the ward (1 to 24) |
-| | `stays` | traffic only: how many different stays to send (default 300) |
-| | `seed` | Which random stays. Another number picks others; the same number repeats the same ones |
+| `status` (default) | Shows what runs, the MLflow and Evidently addresses, and what bills | none |
+| `deploy` | Plans from what changed, builds the images, updates the stack, waits for MLflow and Evidently to be healthy, serves the newest approved model if there is one, smoke-tests and verifies. Three jobs: Plan, Images and stack, Serve and verify. Never starts a training run | `deploy_mode` |
+| `scale-up` | Switches MLflow, Evidently and the database on. Optionally opens their pages to your address | `tools_which`, `tools_my_address` (`x.x.x.x/32`, or `everyone`) |
+| `scale-to-zero` | Switches them off and closes the browser rule. Stops the billing (about $0.10 an hour while on) | `tools_which` |
+| `verify` | Checks every component. A red Lambda line before the first model is served is expected | none (a served model is checked when the stack has one) |
+| `teardown` | Empty confirm box: lists what would go. `sepsis-dev` (this environment's stack name): removes the stack and keeps data, keys and images. `sepsis-dev everything`: removes all of it. Anything else changes nothing | `teardown_confirm` |
 
-## 5. Tools, monitoring, checking
+`deploy_mode`: `auto` runs only the stages the changes need; `stack and images only` never serves; `full deploy` also serves and
+fails at once, with what to do, if no approved model is published yet. `dry run` prints the plan and changes nothing. A deploy serves the newest approved model; to serve an older one, publish it with workflow 3 `release`.
+With an existing stack the images are built before the stack update, so a changed service command never meets an old image.
 
-| Workflow | Option | Effect |
+**Images are reused when nothing in them changed.** Images are tagged by commit and the registries are immutable, so a new commit used to mean three new images, even when only a workflow or a doc changed. Now every command that uses images first runs `scripts/aws_image_tag.py`: it finds the newest commit that has all the images and compares it with this commit. If none of the files that go into an image changed (`image_inputs` in `ci/change_rules.json`: the Dockerfile, `.dockerignore`, `pyproject.toml`, `requirements`, `README.md`, `src/sepsis_warning`), the deploy uses those images and builds nothing; otherwise it builds its own as before. The job log says which, in a line starting "Images:". It needs the full git history, so the AWS jobs check out with `fetch-depth: 0`; if the history or the registries cannot be read it builds. Switch it off with `REUSE_IMAGES` unset (local runs do not reuse).
+
+## 3. Model: the `step` choice
+
+| `step` | What it does | Fields it uses |
 |---|---|---|
-| **power** | `action = verify` | Checks every deployed component; `expect_model` also requires the scoring function and signed `/health` response |
-| | `action = status` | Lists what is on, the browser URLs and estimated hourly cost |
-| | `action = start` | Starts the chosen tools; MLflow also starts its database |
-| | `component` | `all`, `mlflow`, `evidently` or `database` |
-| | `allow_cidr` | Start only: your address as `x.x.x.x/32` opens the tool pages to it. Empty keeps them closed |
-| | `allow_anywhere` | Needed to allow `0.0.0.0/0`. The tools have no login: short demos only |
-| | `action = stop` | Closes browser access, stops the services and the database. Only storage is left |
-| | `force` | Stop only: also while a pipeline step runs (otherwise refused) |
-| **monitor** | `action = reference` | Once per model: builds the Evidently reference (hospital A validation) for the serving bundle. Needs the prepared data (`combined.parquet`, `splits.csv`) in S3: it stops at once, saying so, if the pipeline has not finished its prepare step |
-| | `action = report` | Compares the last `days` of the prediction log with the reference. Writes `report.html` and `metrics.json` to `reports/monitoring/<time>/`, updates the Evidently UI, publishes CloudWatch metrics. Below 200 rows it publishes no drift metrics |
-| **performance** | `sample_limit` | Downloads this many public records per hospital; up to 50 anonymized Hospital B stays are used for requests |
-| | `users`, `spawn_rate`, `duration` | Locust load; capped at 10 users, 2 new users/s and 120 seconds. Requests are signed with the workflow's OIDC role |
-| | result artifact | Aggregate request statistics and model provenance only. Temporary source data and payloads are not uploaded |
-Output of `power` with action `verify`: a PASS, WARN or FAIL line per component in the run summary; it fails on any FAIL.
+| `status` (default) | Shows the pipeline runs: table, diagram of the stages, what to do next | none |
+| `train` | Builds the images, copies the real data once, switches MLflow on, starts a run. The job ends when the run has started; the training takes 2 to 3 hours in AWS. Spot is used for tune and train, with one on-demand attempt if a Spot step fails | `train_force_prepare` |
+| `release` | After you reviewed the model in MLflow: **check** which run is meant, **promote** the version, **approve** the run, **wait** for the one frozen evaluation and the publish, **serve** the model | `release_model_version`, `run_id` |
+| `reject` | Says no to the model a run is waiting with | `run_id` (the reason recorded is who rejected it) |
+| `stop-run` | Ends a run on purpose (for example an old one that still waits) | `run_id` (required) |
+| `collect-results` | Copies the aggregate results from S3 into the repository as a pull request. Once, at the very end | `collect_dry_run`, `run_id`, `release_model_version` (it always takes the newest drift metrics and never the failure-example figure) |
 
-## 6. collect-results
+**Two fields look alike in `release`.** The **model version** is a short number such as `2` (the MLflow model page, the approval
+e-mail). The pipeline **run id** is a long id such as `9ded0b85-79a4-…` (workflow 3, step `status`, lists them; the model's MLflow
+page shows it in the tag `pipeline_run` for models trained after this change). The check job stops before anything is promoted if:
 
-Run it **once, after everything else is finished** (training, approval, deploy, demo, monitoring). It reads the private bucket,
-copies only aggregate files into the repository and opens a pull request to `main`. Nothing on AWS changes.
+* the version is empty, or is not a whole number (it says so, and points at the run id field if that is what you typed);
+* the run id is only digits (it looks like a version);
+* two or more runs are waiting for approval and you did not say which (it lists them with their start times);
+* the run you named is not waiting.
 
-| Option | Effect |
-|---|---|
-| `execution` | The pipeline run id. Empty = the latest run that `SUCCEEDED` |
-| `model_version` | The version whose approval record is taken. Empty = the newest published |
-| `include_monitoring` ticked | Also takes the newest drift report's `metrics.json` (run **monitor** first) |
-| `include_failure_examples` | Also takes `fig_failure_examples.png`, which shows individual stays. Off by default |
-| `dry_run` | Lists what would be collected and stops: no branch, no pull request |
+Promote and approve are separate jobs that run under different task roles, so the reviewer and the approver remain different
+principals. The GitHub user who started the run is recorded as the reviewer and the decider.
 
-| Collected into | What |
-|---|---|
-| `reports/results/` | The report's tables and figures, `run/` (selection files), `tuning/`, `registry.json` (who approved, the frozen evaluation time), `monitoring/metrics.json`, and `PROVENANCE.md` (run, model, commit, SHA-256 of every file, what was skipped) |
-| `reports/results_test/` | `evaluation_metrics.json`, the one frozen test evaluation (aggregates only) |
+## 4. Demo and monitor: the `step` choice
 
-Never copied: the model, the prepared data, per-patient files (`held_out_predictions.csv`, `split_manifest.csv`), ward replays, the Evidently
-`report.html`. The bucket name and the AWS account id are replaced by placeholders in text files. The workflow refuses to commit anything
-outside the two folders or any file that looks like patient data or a model.
-
-One-time setting: Settings → Actions → General → **Allow GitHub Actions to create and approve pull requests**. A pull request opened by a
-workflow does not start the tests: close and reopen it once. The report generator's test curves and confidence intervals need per-stay
-predictions that the pipeline does not keep, so they are not part of this collection.
-
-## 7. teardown
-
-| `scope` | Result |
-|---|---|
-| `plan only` | Lists what would be removed. Nothing changes |
-| `stack only` | Deletes the CloudFormation stack. Models, data, keys, images and logs are kept |
-| `everything` | Also deletes both S3 buckets with every version, the image repositories, the table and the log groups; the KMS key is scheduled for deletion in 7 days |
-
-Anything but `plan only` needs `confirm` set to the stack name (`sepsis-dev`, `sepsis-staging` or `sepsis-prod`). `everything` cannot be undone.
-
-## 8. The automatic ones
-
-| Workflow | Trigger | Effect |
+| `step` | What it does | Fields it uses |
 |---|---|---|
-| **tests** | pull request, push to main | Classifies the change and runs only the needed jobs. `ci-ok` is the one required check |
-| | weekly | Known-vulnerability scan of the four lock files |
-| | by hand, `run_everything` ticked | Runs every job; unticked compares with main |
-| | qualifying push to main | Prebuilds and pushes commit-tagged images to dev ECR when CI classifies the change as needing a Docker build. Skips if no stack exists; set `AUTO_PREBUILD=false` to turn it off |
+| `all` (default) | Traffic through the API, then the Evidently reference, then a 6 minute pause for the prediction log (Firehose buffers up to 5 minutes), then the drift report | `demo_split`, `demo_stays` |
+| `demo-traffic` | Many different stays through `/score`, no page. Fills the prediction log | `demo_split`, `demo_stays` |
+| `demo-ward` | A ward replay page for a few stays, kept in the private bucket (never in the repository or a workflow artifact) | `demo_split` |
+| `monitor-reference` | The Evidently reference of the served model, once per model. Stops at once, saying so, if the pipeline has not prepared the data yet | none |
+| `monitor-report` | Compares the last days of the prediction log with the reference. Below 200 rows it publishes no drift metrics | none (1 day of log) |
+| `performance` | A bounded Locust load test (up to 10 users, 120 seconds) with temporary Hospital B payloads | none (5 users, 60 seconds, 500 records) |
+
+`demo_split = external_test` is hospital B and needs the frozen evaluation that a release has done.
+
+**Why the forms are small.** Each form has at most seven fields. Settings that were almost never changed (demo seed and beds, the drift window, the load-test numbers) are fixed in the `env` block at the top of workflow 4; change them there in a pull request when you really need to.
+
+## Setting it up on GitHub
+
+Repository **Settings → Environments**: create `dev`, `staging` and `prod`. Each environment needs these **variables** (not secrets):
+
+| Variable | Meaning |
+|---|---|
+| `AWS_ACCOUNT_ID` | the AWS account, so the role name `github-deploy-<environment>-<region>` is found |
+| `AWS_REGION` | the default region for the environment (`ap-southeast-1` or `ap-southeast-2`) |
+| `AWS_DEPLOY_ROLE_ARN` | optional: a full role ARN that takes precedence over the account id |
+| `BUDGET_EMAIL`, `ALERT_EMAIL` | where the budget alert and the alarms and approval e-mail go |
+
+Repository variable `AUTO_PREBUILD` set to `false` turns off the image prebuild in workflow 1. There are no AWS secrets: login is
+OpenID Connect, with the roles that `scripts/bootstrap_github_oidc.sh` creates.
+
+**The approval gate.** Every AWS job names its environment, so GitHub applies the environment's protection rules to it. For `staging`
+and `prod` add **Required reviewers** (Settings → Environments → the environment): a run then waits on the run page with a
+*Review deployments* button until a reviewer approves it, before any AWS call. Untick *Prevent self-review* if you are the only
+reviewer. Limit *Deployment branches* to `main`. Required reviewers are free for public repositories and need a paid plan for private
+ones. The environment is called `prod`, not `production`, because the AWS roles trust the environment names `dev`, `staging` and
+`prod`. The model approval itself (promote, then approve the run) is a separate control inside the release step.
+
+## Where the old workflows went
+
+The 13 earlier workflow files are in `.github/workflows-archive/` (GitHub does not run them).
+
+| Earlier workflow | Now |
+|---|---|
+| tests, images (prebuild) | **1** |
+| deploy | **2** `deploy` (training is no longer part of it) |
+| power, verify | **2** `scale-up`, `scale-to-zero`, `status`, `verify` |
+| teardown | **2** `teardown` |
+| pipeline (start, status, stop) | **3** `train`, `status`, `stop-run` |
+| model-release (promote, answer approval) | **3** `release`, `reject` |
+| collect-results | **3** `collect-results` |
+| demo, monitor | **4** `demo-*`, `monitor-*`, `all` |
+| performance | **4** `performance` |
+| release 1, 2, 3 (the three buttons) | **3** `train`, **3** `release`, **4** `all` |
+
+Shared steps live in `.github/actions/`: `aws-environment` (login and locked tools), `build-images`, `serve-model` (publish, serve,
+smoke test). The logic is in `scripts/aws_*`, which the workflows call, so a workflow is a thin sequence of jobs.

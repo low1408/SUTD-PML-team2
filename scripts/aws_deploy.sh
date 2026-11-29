@@ -167,7 +167,7 @@ settle_stack() {
   case "$status" in
     *_IN_PROGRESS) fail "stack $STACK is still $status; wait for it to finish (or cancel it in the CloudFormation console) and run again" ;;
     UPDATE_ROLLBACK_FAILED) fail "stack $STACK is UPDATE_ROLLBACK_FAILED; in the CloudFormation console choose Continue update rollback, then run again" ;;
-    ROLLBACK_FAILED|DELETE_FAILED) fail "stack $STACK is $status; run the teardown workflow (it removes what blocks the delete), then deploy again" ;;
+    ROLLBACK_FAILED|DELETE_FAILED) fail "stack $STACK is $status; run workflow 2 with action teardown (it removes what blocks the delete), then deploy again" ;;
   esac
 }
 
@@ -431,8 +431,8 @@ cmd_fetch_data() {
 }
 
 cmd_train() {
-  [ -n "$(output MlflowAppArn)" ] || fail "this stack has no SageMaker MLflow App (EnableSageMaker=false or MlflowBackend=ecs); train with the pipeline workflow (ECS), or enable SageMaker first"
-  [ "$(output TrainingBackend)" = sagemaker ] || fail "training runs on ECS here: use the pipeline workflow"
+  [ -n "$(output MlflowAppArn)" ] || fail "this stack has no SageMaker MLflow App (EnableSageMaker=false or MlflowBackend=ecs); train with workflow 3 (ECS), or enable SageMaker first"
+  [ "$(output TrainingBackend)" = sagemaker ] || fail "training runs on ECS here: use workflow 3"
   "$PYTHON" "$ROOT/scripts/sagemaker_train.py" --stack "$STACK" --region "$AWS_REGION" \
     --image-tag "training-$TAG" --wait "$@"
 }
@@ -487,7 +487,7 @@ cmd_check_model() {
   local allow=(); [ "${ALLOW_SYNTHETIC:-}" = 1 ] && allow=(--allow-synthetic)
   "$PYTHON" "$ROOT/scripts/aws_published_model.py" --stack "$STACK" --region "$AWS_REGION" \
     ${MODEL_VERSION:+--version "$MODEL_VERSION"} "${allow[@]}" \
-    || fail "no approved published model to deploy. Run the pipeline workflow, then promote and approve, then run a full deploy"
+    || fail "no approved published model to deploy. Run workflow 3 (step train, then release), then run a full deploy in workflow 2"
 }
 
 cmd_publish() {
@@ -540,7 +540,7 @@ cmd_pipeline() {
   local arn; arn="$(output PipelineArn)"; [ -n "$arn" ] || fail "stack has no pipeline (EnablePipeline=true)"
   # With MLflow on ECS the server and its database must be running; they are off unless someone started them.
   if [ "$(output MlflowBackend)" = ecs ]; then
-    cmd_power require-on --component mlflow || fail "start MLflow first: the power workflow with action start (or: $0 power start)"
+    cmd_power require-on --component mlflow || fail "start MLflow first: workflow 2 with action scale-up (or: $0 power start)"
   fi
   # DATA_SOURCE=synthetic|physionet|physionet-web  (physionet reads the copy made by `fetch-data`; physionet-web downloads over HTTPS)
   # PREPARE=true|false (false reuses the data already in S3)
@@ -595,7 +595,7 @@ cmd_pipeline_wait() {
 cmd_promote_task() {
   local tracking; tracking="$(output MlflowTrackingUri)"
   [ -n "$tracking" ] || fail "the stack has no MLflow server on ECS (MlflowBackend=ecs); use '$0 promote' for the SageMaker MLflow App"
-  cmd_power require-on --component mlflow || fail "start MLflow first: the power workflow with action start"
+  cmd_power require-on --component mlflow || fail "start MLflow first: workflow 2 with action scale-up"
   case "${MODEL_VERSION:-}" in ''|*[!0-9]*) fail "MODEL_VERSION must be a whole number" ;; esac
   [ -n "${REVIEWED_BY:-}" ] || fail "REVIEWED_BY is required (the workflow passes the GitHub user)"
   "$PYTHON" "$ROOT/scripts/aws_run_task.py" --stack "$STACK" --region "$AWS_REGION" --role approver \
@@ -612,7 +612,7 @@ require_prepared_data() {
   for file in combined.parquet splits.csv; do
     aws s3api head-object --bucket "$bucket" --key "data/$folder/$file" >/dev/null 2>&1 || missing+=("$file")
   done
-  [ "${#missing[@]}" = 0 ] || fail "s3://$bucket/data/$folder/ has no ${missing[*]} yet. Run the pipeline workflow (action start, prepare ticked) and wait until its prepare step has finished, then run this again."
+  [ "${#missing[@]}" = 0 ] || fail "s3://$bucket/data/$folder/ has no ${missing[*]} yet. Run workflow 3 with step train and wait until its prepare step has finished, then run this again."
 }
 
 # monitor-reference: build the Evidently reference (hospital A validation, frozen model) as a one-off task in the VPC.
@@ -620,7 +620,7 @@ cmd_monitor_reference() {
   local tracking bucket; tracking="$(output MlflowTrackingUri)"; bucket="$(output ArtifactBucketName)"
   [ -n "$tracking" ] || tracking="$(output MlflowAppArn)"
   [ -n "$tracking" ] || fail "the stack has no MLflow output; deploy it first"
-  [ "$(output MlflowBackend)" != ecs ] || cmd_power require-on --component mlflow || fail "start MLflow first: the power workflow with action start"
+  [ "$(output MlflowBackend)" != ecs ] || cmd_power require-on --component mlflow || fail "start MLflow first: workflow 2 with action scale-up"
   require_prepared_data "$bucket" "${DATA_FOLDER:-physionet}"
   "$PYTHON" "$ROOT/scripts/aws_run_task.py" --stack "$STACK" --region "$AWS_REGION" --role task \
     --image-tag "training-$TAG" --family monitor-reference \
@@ -690,6 +690,25 @@ cmd_destroy() {
   [ "${ENVIRONMENT:-}" != prod ] || [ "${CONFIRM_PROD:-}" = yes ] || fail "prod teardown needs CONFIRM_PROD=yes"
   "$PYTHON" "$ROOT/scripts/aws_teardown.py" "${extra[@]}" --yes --confirm "$CONFIRM_DESTROY"
 }
+
+# resolve_image_tag: a commit that changed nothing that goes into an image (workflows, docs, tests, templates) reuses the images
+# of the newest commit that has all of them, instead of building identical ones under a new tag. REUSE_IMAGES=yes turns it on
+# (the workflows do; a local run keeps the tag of its own commit). It only picks the tag, so it can never fail a command:
+# any problem leaves TAG as it was. Needs the full git history (fetch-depth: 0).
+resolve_image_tag() {
+  [ "${REUSE_IMAGES:-no}" = yes ] || return 0
+  local head chosen scoring=()
+  head="${GITHUB_SHA:-$(git -C "$ROOT" rev-parse HEAD)}"
+  [ "$TAG" = "$head" ] || return 0   # a tag chosen by hand stays
+  [ "$SERVING_MODE" != fargate ] || scoring=(--scoring)
+  chosen="$("$PYTHON" "$ROOT/scripts/aws_image_tag.py" resolve --stack "$STACK" --region "$AWS_REGION" --head "$head" ${scoring[@]+"${scoring[@]}"} || true)"
+  [ -z "$chosen" ] || TAG="$chosen"
+  export TAG
+}
+
+case "${1:-}" in
+  images|stack|stack-and-images|retrain|serve|publish|verify|demo|monitor-reference|monitor-report|promote-task|approve-run|pipeline|train|promote) resolve_image_tag ;;
+esac
 
 case "${1:-}" in
   validate) cmd_validate ;;

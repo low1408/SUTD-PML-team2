@@ -16,7 +16,7 @@ in any region. Nothing in the repository is specific to one account.
 
 ```bash
 export AWS_REGION=ap-southeast-2
-export GITHUB_REPO=owner/SUTD-PML-team2       # the repository that will run the deploy workflow
+export GITHUB_REPO=owner/SUTD-PML-team2       # the repository that will run the workflows
 bash scripts/bootstrap_github_oidc.sh
 ```
 
@@ -27,7 +27,7 @@ environment. No access keys are created. The roles are named `github-deploy-<env
 
 **To deploy to both Singapore and Sydney, run the script once per region** (for example with
 `AWS_REGION=ap-southeast-1`, then with `AWS_REGION=ap-southeast-2`). The second run reuses the OIDC
-provider and adds the roles for the second region. The deploy workflow then finds the right role for
+provider and adds the roles for the second region. The workflows then find the right role for
 the region you choose.
 
 **Different account per environment:** run the script with credentials for each account in turn.
@@ -45,7 +45,7 @@ policy: pass `DEPLOY_POLICY_ARN=<arn>` to the script, or edit the role in IAM.
 
 Option A, from GitHub (recommended):
 
-1. Actions → **deploy** → Run workflow. Choose the **environment** (`dev`, `staging` or `prod`) and the
+1. Actions → **2. Environment** → Run workflow, `action = deploy`. Choose the **environment** (`dev`, `staging` or `prod`) and the
    **region** (`ap-southeast-1`, `ap-southeast-2`, or "environment default"). `staging` and `prod` pause
    for the reviewers you set on those GitHub environments. The run summary names the region and role used.
    The first run fails at `publish` if no model has been promoted in this
@@ -59,7 +59,7 @@ bash scripts/aws_deploy.sh stack          # S3, KMS, ECR, MLflow App, roles, pip
 bash scripts/aws_deploy.sh images         # builds and pushes the three images
 ```
 
-**Check before creating anything.** The deploy workflow first runs `bash scripts/aws_deploy.sh validate`, which
+**Check before creating anything.** The deploy first runs `bash scripts/aws_deploy.sh validate`, which
 asks CloudFormation to validate every template and to preview the stack as a change set. CloudFormation runs its
 own checks there (name clashes with leftovers, unsupported syntax), so a mistake fails in seconds with a readable
 reason and nothing is created or billed. Run it yourself before a real deploy from a shell:
@@ -81,7 +81,7 @@ bash scripts/aws_deploy.sh approve <token> # the token arrives by email; the app
 ```
 
 For a dev rehearsal on synthetic data, set `ALLOW_SYNTHETIC=1`. Then run the
-deploy workflow again (or `bash scripts/aws_deploy.sh publish && serve`) to put
+the deploy again (workflow 2, `action = deploy`; or `bash scripts/aws_deploy.sh publish && serve`) to put
 the model behind the scoring API.
 
 ## Checking it worked
@@ -115,9 +115,9 @@ administrator's help in either route. Do not work around an SCP with long-lived 
 
 ## Training and serving the model, all in AWS
 
-After "stack and images only", run the model pipeline from GitHub: Actions → **pipeline** → Run workflow
+After "stack and images only", run the model pipeline from GitHub: Actions → **3. Model** → Run workflow, `step = train`
 (environment, region, `data_source`, `trials`). Nothing needs a laptop or a shell. The workflow builds the images
-for the commit and starts the Step Functions pipeline (it does not wait: use the pipeline workflow with `action = status`). Every step runs as an ECS Fargate task (`TrainingBackend=ecs`, the default):
+for the commit and starts the Step Functions pipeline (it does not wait: use workflow 3 with `step = status`). Every step runs as an ECS Fargate task (`TrainingBackend=ecs`, the default):
 
 | Step | What it does | Output in S3 |
 |---|---|---|
@@ -127,7 +127,7 @@ for the commit and starts the Step Functions pipeline (it does not wait: use the
 | Approval | An email with a token and the report location. A reviewer who is not the trainer runs `aws_deploy.sh promote <version> "<name>"`, then `aws_deploy.sh approve <token>`. | |
 | Evaluate and publish | The one frozen evaluation of `@production`, then a write-once copy of the model. | `models/vN/` |
 
-Then run **deploy** (mode `auto` serves it, or choose "full deploy") to serve it on Lambda, and **power** with action `verify` and `expect_model` ticked.
+Then run workflow 3 with `step = release` (it serves the model) or workflow 2 `deploy`, and workflow 2 with action `verify` (it checks the scoring function once a model is served).
 Rehearse with `synthetic` first (a few cents of Fargate time); a real PhysioNet run costs more and its search
 takes longer. Start with a small `limit` (for example 2000 stays per hospital) to check the download. The
 approval email needs the `ALERT_EMAIL` subscription to be confirmed. From a shell the same run is
@@ -136,10 +136,10 @@ approval email needs the `ALERT_EMAIL` subscription to be confirmed. From a shel
 ### SageMaker quota? Not needed: training runs on ECS Fargate
 
 If AWS does not raise the SageMaker training quota (a new or free-plan account often cannot get it), set
-`TrainingBackend=ecs` (already the default in `infra/params/dev.json`) and run the **deploy** workflow again.
+`TrainingBackend=ecs` (already the default in `infra/params/dev.json`) and run workflow 2 (`deploy`) again.
 The pipeline then runs each step as an ECS Fargate task. See [ecs-runbook.md](ecs-runbook.md) for the current quota,
 cost and security notes, and the whole ECS demo (MLflow and
-Evidently on ECS, the power workflow that stops what bills, approval from GitHub, the predict demo).
+Evidently on ECS, the `scale-to-zero` action that stops what bills, approval from GitHub, the predict demo).
 
 ### Only if you choose `TrainingBackend=sagemaker`: SageMaker quotas
 
@@ -158,12 +158,12 @@ aws service-quotas request-service-quota-increase --service-code sagemaker --reg
   --quota-code <code from the table> --desired-value 2
 ```
 
-**power** with action `verify` shows a warning for each quota that is still 0.
+workflow 2 with action `verify` shows a warning for each quota that is still 0.
 
 ## Checking that everything is deployed
 
-Run **power**: Actions → **power** → Run workflow, choose action `verify` (environment, region; tick `expect_model` after a full deploy).
-The deploy workflow also runs it as its last step. From a shell: `bash scripts/aws_deploy.sh verify` (add
+Run workflow 2 with action `verify` (environment, region; it checks the scoring function too once a model is served).
+The deploy also runs it as its last step. From a shell: `bash scripts/aws_deploy.sh verify` (add
 `--expect-model` after a full deploy). It is read-only and prints PASS, WARN or FAIL per component, and writes the
 same table to the run summary:
 
@@ -174,7 +174,7 @@ same table to the run summary:
 | KMS | the key is enabled with rotation on |
 | ECR | the three repositories each hold an image (tagged with the deployed commit) |
 | DynamoDB | the alert-ledger table is `ACTIVE` |
-| MLflow and Evidently (ECS) | each service is running and healthy, or switched off by the power workflow (desired 0) |
+| MLflow and Evidently (ECS) | each service is running and healthy, or switched off by `scale-to-zero` (desired 0) |
 | Step Functions | the approval pipeline is `ACTIVE` |
 | SNS and CloudWatch | the alert topic has a confirmed email subscription (WARN while it is still pending), and no alarm is firing |
 | Budget | the monthly budget exists |
@@ -185,16 +185,15 @@ WARN means it works but needs a person, for example confirming the alert email. 
 
 ## Tearing it down
 
-From GitHub: Actions → **teardown** → Run workflow. Choose the environment and region, then a scope:
+From GitHub: Actions → **2. Environment** → Run workflow, `action = teardown`. Choose the environment and region, then what you type in `teardown_confirm` decides the scope:
 
-| Scope | What it removes |
+| Typed in `teardown_confirm` | What it removes |
 |---|---|
-| plan only (default) | Nothing. It lists what would be removed. |
-| stack only | The CloudFormation stack. Models, data, keys, images and logs stay. |
-| everything | The stack plus the retained resources: both S3 buckets with every object version (all published models and training outputs), the ECR repositories, the DynamoDB table, the log groups, and the template bucket. The KMS key is scheduled for deletion in 7 days, the shortest AWS allows. This cannot be undone. |
+| empty (default) | Nothing. It lists what would be removed. |
+| `sepsis-dev` (the stack name) | The CloudFormation stack. Models, data, keys, images and logs stay. |
+| `sepsis-dev everything` | The stack plus the retained resources: both S3 buckets with every object version (all published models and training outputs), the ECR repositories, the DynamoDB table, the log groups, and the template bucket. The KMS key is scheduled for deletion in 7 days, the shortest AWS allows. This cannot be undone. |
 
-For anything but "plan only", type the stack name (`sepsis-dev`, `sepsis-staging`, `sepsis-prod`) in the
-confirm box. `staging` and `prod` also wait for their required reviewers. From a shell:
+Any other text changes nothing and the run fails with what to type. Leave the box empty to only list what would go. `staging` and `prod` also wait for their required reviewers. From a shell:
 
 ```bash
 export AWS_REGION=ap-southeast-2 ENVIRONMENT=dev
@@ -234,7 +233,7 @@ do not change between accounts.
   fails (private repository), pass `GITHUB_OWNER_ID` and `GITHUB_REPO_ID` taken from that `sub` value.
 - **"Validation failed with N error(s)" on the Artifacts stack, right after an earlier failed first deploy**: the failed
   attempt kept the buckets, ECR repositories, DynamoDB table and KMS key it had already made (they are retained on
-  purpose), so their fixed names are taken. Run **teardown** with scope "plan only" to list them, then "everything"
+  purpose), so their fixed names are taken. Run workflow 2 `teardown` with scope "plan only" to list them, then "everything"
   with the stack name typed in. It removes these leftovers even though the stack is gone. The deploy log's "Why the
   stack failed" section shows the details (it reads CloudFormation's `DescribeEvents`).
 - **Role not found for a region**: step 1 has not been run in that region of that account.

@@ -90,7 +90,7 @@ scores = model.predict(hourly_rows)   # columns: stay_id, ICULOS and the model i
 ## On AWS: ECS-backed MLflow
 
 The current deployment runs MLflow on ECS backed by PostgreSQL. The
-**power** workflow starts and stops the MLflow service and database; this
+workflow 2 (`scale-up` and `scale-to-zero`) starts and stops the MLflow service and database; this
 avoids paying for them while idle. See the [ECS runbook](ecs-runbook.md) for
 the current components and the [workflow reference](WORKFLOWS.md) for the
 controls. AWS workflows configure the tracking URI; use the local SQLite

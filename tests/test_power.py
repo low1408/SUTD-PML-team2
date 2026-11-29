@@ -247,15 +247,17 @@ class WorkflowAndScriptTests(unittest.TestCase):
     def test_the_power_workflow_is_manual_with_no_schedule_and_no_inline_inputs(self):
         import yaml
 
-        workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "power.yml").read_text(encoding="utf-8"))
+        workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "2-env-lifecycle.yml").read_text(encoding="utf-8"))
         self.assertEqual(set(workflow[True]), {"workflow_dispatch"})           # no schedule, no push trigger
         inputs = workflow[True]["workflow_dispatch"]["inputs"]
-        self.assertEqual(inputs["action"]["options"], ["verify", "status", "start", "stop"])
-        self.assertEqual(inputs["component"]["options"], ["all", "mlflow", "evidently", "database"])
-        self.assertIn("expect_model", inputs)
+        self.assertEqual(inputs["action"]["options"], ["deploy", "scale-up", "scale-to-zero", "status", "verify", "teardown"])
+        self.assertEqual(inputs["tools_which"]["options"], ["all", "mlflow", "evidently", "database"])
+        self.assertEqual(inputs["tools_my_address"]["default"], "")
         self.assertEqual(workflow["permissions"]["id-token"], "write")
-        for step in workflow["jobs"]["power"]["steps"]:
+        for step in workflow["jobs"]["tools"]["steps"]:
             self.assertNotIn("${{ inputs.", step.get("run", ""), step.get("name"))   # inputs reach the script through env only
+        text = " ".join(step.get("run", "") for step in workflow["jobs"]["tools"]["steps"])
+        self.assertIn('bash scripts/aws_deploy.sh power "${args[@]}"', text)
 
     def test_the_deploy_script_exposes_power_and_the_pipeline_needs_the_tools_on(self):
         text = (ROOT / "scripts" / "aws_deploy.sh").read_text(encoding="utf-8")
@@ -265,7 +267,7 @@ class WorkflowAndScriptTests(unittest.TestCase):
     def test_require_on_fails_while_the_tools_are_stopped(self):
         stopped = World(db_status="stopped", running=0).power().require_on("mlflow")
         self.assertTrue(stopped.failed())
-        self.assertIn("run the power workflow with action start first", stopped.table())
+        self.assertIn("run workflow 2 with action scale-up first", stopped.table())
         self.assertFalse(World().power().require_on("mlflow").failed())
 
 

@@ -34,6 +34,7 @@
     "docs": {"ci": [], "deploy": []},
     "other": {"ci": ["unit"], "deploy": []}
   },
+  "image_inputs": ["Dockerfile", ".dockerignore", "pyproject.toml", "requirements.txt", "requirements/*", "README.md", "src/sepsis_warning/*"],
   "all_ci_jobs": ["unit", "docker", "cloudformation", "audit", "workflows"],
   "all_deploy_stages": ["stack", "retrain", "serve"]
 }
