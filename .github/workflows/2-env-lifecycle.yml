@@ -82,8 +82,10 @@ jobs:
             python scripts/render_stages.py env "$ACTION" --title "Environment · $ACTION · $ENVIRONMENT"
             echo
             case "$ACTION" in
-              deploy) echo "Mode **$MODE**$([ "$MODE" = "dry run" ] && echo ': nothing is changed')." ;;
-              teardown) echo "$([ -z "$CONFIRM" ] && echo 'Plan only: nothing is removed.' || echo "Confirmation typed: **$CONFIRM**.")" ;;
+              deploy)
+                if [ "$MODE" = "dry run" ]; then echo "Mode **$MODE**: nothing is changed."; else echo "Mode **$MODE**."; fi ;;
+              teardown)
+                if [ -z "$CONFIRM" ]; then echo "Plan only: nothing is removed."; else echo "Confirmation typed: **$CONFIRM**."; fi ;;
             esac
           } >> "$GITHUB_STEP_SUMMARY"
 
