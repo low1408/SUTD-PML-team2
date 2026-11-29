@@ -210,7 +210,7 @@ def check_tools(result: Result, ecs, rds, items: list[dict]) -> None:
             if running >= 1 and running >= desired:
                 result.add("PASS", f"ECS service {name}", f"running {running}/{desired}")
             elif desired == 0:
-                result.add("WARN", f"ECS service {name}", "stopped (start it with the power workflow when you need it)")
+                result.add("WARN", f"ECS service {name}", "stopped (start it with workflow 2, action scale-up, when you need it)")
             else:
                 result.add("FAIL", f"ECS service {name}", f"running {running} of {desired}: {service.get('events', [{}])[0].get('message', 'see the service events')[:120]}")
 
@@ -219,7 +219,7 @@ def check_tools(result: Result, ecs, rds, items: list[dict]) -> None:
         def check(item=item):
             status = rds.describe_db_instances(DBInstanceIdentifier=item["physical"])["DBInstances"][0]["DBInstanceStatus"]
             result.add("PASS" if status == "available" else "WARN", f"RDS {item['physical']}",
-                       status if status == "available" else f"{status} (start it with the power workflow when you need it)")
+                       status if status == "available" else f"{status} (start it with workflow 2, action scale-up, when you need it)")
 
         guarded(result, f"RDS {item['logical']}", check)
 
@@ -234,7 +234,7 @@ def check_pipeline(result: Result, stepfunctions, items: list[dict]) -> None:
             result.add("PASS" if status == "ACTIVE" else "FAIL", "Step Functions approval pipeline", status)
             runs = stepfunctions.list_executions(stateMachineArn=machine["physical"], maxResults=1).get("executions", [])
             if not runs:
-                result.add("WARN", "Pipeline run", "never run (start the pipeline workflow)")
+                result.add("WARN", "Pipeline run", "never run (run workflow 3 with step train)")
                 return
             last = runs[0]["status"]
             detail = f"latest run {runs[0].get('name', '')[:36]}: {last}"

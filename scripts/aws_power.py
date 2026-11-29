@@ -131,7 +131,7 @@ class Power:
             if service["group"] == "mlflow" and age >= WARN_AFTER_DAYS:
                 self.result.add("WARN", f"MLflow password rotation ({service['name']})",
                                 f"running for {age} days; RDS rotates the database password every {ROTATION_DAYS} days and the "
-                                "server reads it only when it starts. Stop and start it (the power workflow) before it expires")
+                                "server reads it only when it starts. Stop and start it (workflow 2, scale-to-zero then scale-up) before it expires")
         for db in self.databases():
             on = db["status"] in ("available", "starting", "configuring-enhanced-monitoring")
             cost = DB_HOUR.get(db["class"], 0.03) if on else 0.0
@@ -157,12 +157,12 @@ class Power:
             if service["group"] in groups:
                 ok = service["running"] >= 1
                 self.result.add("PASS" if ok else "FAIL", f"ECS service {service['name']}",
-                                "running" if ok else "stopped: run the power workflow with action start first")
+                                "running" if ok else "stopped: run workflow 2 with action scale-up first")
         if "database" in groups:
             for db in self.databases():
                 ok = db["status"] == "available"
                 self.result.add("PASS" if ok else "FAIL", f"RDS {db['id']}",
-                                "available" if ok else f"{db['status']}: run the power workflow with action start first")
+                                "available" if ok else f"{db['status']}: run workflow 2 with action scale-up first")
         return self.result
 
     # ---- stop

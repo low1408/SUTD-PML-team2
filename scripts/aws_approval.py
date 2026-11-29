@@ -50,11 +50,11 @@ def nothing_waiting(stepfunctions, state_machine: str) -> str:
     message = "no pipeline execution is waiting for approval"
     run = latest(stepfunctions, state_machine)
     if not run:
-        return message + "; no run exists yet: start one with the pipeline workflow (action start)"
+        return message + "; no run exists yet: start one with workflow 3, step train"
     if run["status"] == "RUNNING":
         step = current_step(stepfunctions, run["executionArn"])
         return (f"{message}; the latest run {run['name']} is RUNNING in step {step}. Approval is asked only at WaitForApproval, "
-                "after an email arrives: check with the pipeline workflow (action status) and try again then")
+                "after an email arrives: check with workflow 3, step status and try again then")
     return f"{message}; the latest run {run['name']} is {run['status']}"
 
 

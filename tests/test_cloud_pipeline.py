@@ -171,21 +171,22 @@ class FetchDataTests(unittest.TestCase):
 
 
 class WorkflowTests(unittest.TestCase):
-    def test_pipeline_workflow(self):
-        workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "pipeline.yml").read_text(encoding="utf-8"))
-        inputs = workflow[True]["workflow_dispatch"]["inputs"]
-        self.assertEqual(inputs["data_source"]["options"], ["synthetic", "physionet", "physionet-web"])
-        self.assertEqual(inputs["trials"]["default"], "6")
-        self.assertEqual(inputs["instance_type"]["default"], "ml.m5.large")
+    def test_the_train_step_builds_images_then_copies_the_data_and_starts_the_pipeline_without_following_it(self):
+        workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "3-train-and-release.yml").read_text(encoding="utf-8"))
+        self.assertIn("train", workflow[True]["workflow_dispatch"]["inputs"]["step"]["options"])
         self.assertEqual(workflow["permissions"]["id-token"], "write")
-        names = [s.get("name", "") for s in workflow["jobs"]["pipeline"]["steps"]]
-        self.assertLess(names.index("Build the images for this commit (skipped when they already exist)"),
-                        names.index("Start the pipeline"))
-        self.assertEqual(workflow["jobs"]["pipeline"]["environment"], "${{ inputs.environment }}")
-        copy = next(step for step in workflow["jobs"]["pipeline"]["steps"] if step.get("name", "").startswith("Copy the PhysioNet data"))
-        self.assertIn("physionet", copy["if"])
-        self.assertIn("fetch-data", copy["run"])
-        self.assertLess(names.index(copy["name"]), names.index("Start the pipeline"))
+        train = workflow["jobs"]["train"]
+        self.assertEqual(train["environment"], "${{ inputs.environment }}")
+        self.assertEqual(train["if"], "inputs.step == 'train'")
+        names = [s.get("name", "") for s in train["steps"]]
+        self.assertLess(names.index("Images for this commit (skipped when they already exist)"),
+                        names.index("Copy the data, switch MLflow on and start the pipeline"))
+        start = next(s for s in train["steps"] if s.get("name", "").startswith("Copy the data"))
+        self.assertEqual(start["run"], "bash scripts/aws_deploy.sh retrain")            # data copy, MLflow on, pipeline, no wait
+        script = (ROOT / "scripts" / "aws_deploy.sh").read_text(encoding="utf-8")
+        retrain = script[script.index("cmd_retrain() {"):script.index("\n}\n", script.index("cmd_retrain() {"))]
+        self.assertLess(retrain.index("cmd_fetch_data"), retrain.index("cmd_pipeline"))
+        self.assertIn("WAIT=0", retrain)
 
 
 if __name__ == "__main__":

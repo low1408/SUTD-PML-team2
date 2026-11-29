@@ -191,19 +191,20 @@ class TeardownTests(unittest.TestCase):
         script = (ROOT / "scripts" / "aws_deploy.sh").read_text(encoding="utf-8")
         self.assertIn("validate-template", script)
         self.assertIn("--no-execute-changeset", script)
-        workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "deploy.yml").read_text(encoding="utf-8"))
-        names = [step.get("name", "") for step in workflow["jobs"]["deploy"]["steps"]]
+        workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "2-env-lifecycle.yml").read_text(encoding="utf-8"))
+        names = [step.get("name", "") for step in workflow["jobs"]["deploy-stack"]["steps"]]
         validate = next(i for i, n in enumerate(names) if n.startswith("Validate the templates"))
-        stack = names.index("Stack and images")
+        stack = names.index("Images and stack")
         self.assertLess(validate, stack)
 
     def test_script_and_workflow_require_confirmation(self):
         script = (ROOT / "scripts" / "aws_deploy.sh").read_text(encoding="utf-8")
         self.assertIn("CONFIRM_DESTROY", script)
-        workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "teardown.yml").read_text(encoding="utf-8"))
+        workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "2-env-lifecycle.yml").read_text(encoding="utf-8"))
         inputs = workflow[True]["workflow_dispatch"]["inputs"]
-        self.assertEqual(inputs["scope"]["default"], "plan only")
-        self.assertEqual(inputs["scope"]["options"], ["plan only", "stack only", "everything"])
+        self.assertEqual(inputs["teardown_scope"]["default"], "plan only")
+        self.assertEqual(inputs["teardown_scope"]["options"], ["plan only", "stack only", "everything"])
+        self.assertEqual(inputs["action"]["default"], "status")             # nothing destructive is the default
         self.assertEqual(workflow["jobs"]["teardown"]["environment"], "${{ inputs.environment }}")
         self.assertEqual(workflow["permissions"]["id-token"], "write")
 

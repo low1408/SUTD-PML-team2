@@ -72,6 +72,8 @@ def build_args(root: Path) -> Namespace:
     tracking = params.get("mlflow_tracking_uri") or None
     if params.get("git_commit"):
         os.environ["SEPSIS_GIT_COMMIT"] = params["git_commit"]
+    if params.get("run_id"):
+        os.environ["SEPSIS_PIPELINE_RUN"] = str(params["run_id"])      # tagged on the model version (lifecycle.registry)
     return Namespace(
         data=data, splits=splits, output=root / "model",
         seed=int(params.get("seed", 42)), window=int(params.get("window", 6)),
@@ -229,7 +231,7 @@ def fetch_raw_from_s3(bucket: str, prefix: str, destination: Path, limit: int, s
         keys = sorted(item["Key"] for page in client.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=folder)
                       for item in page.get("Contents", []) if item["Key"].endswith(".psv"))
         if not keys:
-            raise ValueError(f"no records under s3://{bucket}/{folder}; run the pipeline workflow (it copies the "
+            raise ValueError(f"no records under s3://{bucket}/{folder}; run workflow 3 with step train (it copies the "
                              "PhysioNet data first) or `bash scripts/aws_deploy.sh fetch-data`")
         if limit:
             keys = sorted(rng.sample(keys, min(limit, len(keys))))

@@ -24,6 +24,7 @@ local store; nothing here talks to a remote server.
 import datetime
 import getpass
 import json
+import os
 import tempfile
 from pathlib import Path
 
@@ -84,6 +85,15 @@ def _client(tracking_uri: str) -> MlflowClient:
     return MlflowClient(tracking_uri=tracking_uri, registry_uri=tracking_uri)
 
 
+def pipeline_run_tags() -> dict:
+    """The id of the pipeline run (Step Functions execution) that trained the model, when it ran in the cloud pipeline.
+
+    It lets a reviewer match a model version in the MLflow UI with the run id the release workflow asks for.
+    """
+    run = os.environ.get("SEPSIS_PIPELINE_RUN", "").strip()
+    return {"pipeline_run": run} if run else {}
+
+
 def register_bundle(run_dir: Path, tracking_uri: str, run_id: str | None = None,
                     name: str = MODEL_NAME, alias: str = "candidate") -> str:
     """Log ``run_dir/model.joblib`` as an MLflow model and register it. Returns the version.
@@ -123,6 +133,7 @@ def register_bundle(run_dir: Path, tracking_uri: str, run_id: str | None = None,
         "splits_csv_sha256": metadata.get("splits_csv_sha256") or "",
         "research_only": "true",
         "registered_by": caller_identity(tracking_uri),
+        **pipeline_run_tags(),
     }
     version = mlflow.register_model(info.model_uri, name, tags=tags)
     client = _client(tracking_uri)

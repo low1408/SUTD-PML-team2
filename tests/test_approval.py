@@ -188,21 +188,21 @@ class WorkflowTests(unittest.TestCase):
     def load(self, name):
         return yaml.safe_load((ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8"))
 
-    def test_model_release_is_manual_uses_environment_reviewers_and_keeps_inputs_out_of_scripts(self):
-        workflow = self.load("model-release.yml")
+    def test_the_release_steps_are_manual_use_environment_reviewers_and_keep_inputs_out_of_scripts(self):
+        workflow = self.load("3-train-and-release.yml")
         self.assertEqual(set(workflow[True]), {"workflow_dispatch"})
-        self.assertEqual(workflow["jobs"]["release"]["environment"], "${{ inputs.environment }}")
+        self.assertIn("release", workflow[True]["workflow_dispatch"]["inputs"]["step"]["options"])
+        self.assertIn("reject", workflow[True]["workflow_dispatch"]["inputs"]["step"]["options"])
         self.assertEqual(workflow["permissions"]["id-token"], "write")
-        self.assertEqual(
-            workflow[True]["workflow_dispatch"]["inputs"]["operation"]["options"],
-            ["promote", "answer approval"],
-        )
-        for step in workflow["jobs"]["release"]["steps"]:
-            self.assertNotIn("${{ inputs.", step.get("run", ""), step.get("name"))
-            self.assertNotIn("${{ github.actor", step.get("run", ""), step.get("name"))
+        for job_id in ("promote", "approve", "publish", "reject"):
+            job = workflow["jobs"][job_id]
+            self.assertEqual(job["environment"], "${{ inputs.environment }}", job_id)   # staging and prod wait for their reviewers
+            for step in job["steps"]:
+                self.assertNotIn("${{ inputs.", step.get("run", ""), step.get("name"))
+                self.assertNotIn("${{ github.actor", step.get("run", ""), step.get("name"))
 
     def test_the_names_on_the_record_come_from_github_not_from_typed_text(self):
-        release = (ROOT / ".github" / "workflows" / "model-release.yml").read_text(encoding="utf-8")
+        release = (ROOT / ".github" / "workflows" / "3-train-and-release.yml").read_text(encoding="utf-8")
         self.assertIn("REVIEWED_BY: ${{ github.actor }}", release)
         self.assertIn("DECIDED_BY: ${{ github.actor }}", release)
         self.assertNotIn("reviewed_by:", release)       # there is no input to type a different name into

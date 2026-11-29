@@ -1,6 +1,6 @@
 # AWS API performance test
 
-Run the manual `performance` GitHub Actions workflow after deployment and
+Run workflow 4 (**4. Demo · replay and monitor**) with `step = performance` after deployment and
 verification. It downloads a seeded public-data sample, prepares at most 50
 anonymized Hospital B stays in the runner's temporary directory, verifies the
 API has a non-synthetic model, then sends bounded SigV4-signed Locust requests
