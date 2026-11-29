@@ -71,11 +71,14 @@ Conditions:
 
 Resources:
   FunctionLogGroup:
+  # The group is kept when the stack is deleted (its logs are evidence), so its name must never be reusable: a fixed name made the
+  # next create fail with "already exists" (deploy run 1 of workflow 2). The stack's own id, new for every create, is part of the
+  # name. Lambda writes to this group because the function's LoggingConfig names it. Find it by the prefix in CloudWatch.
     Type: AWS::Logs::LogGroup
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
     Properties:
-      LogGroupName: !Sub "/aws/lambda/${EnvironmentName}-scoring"
+      LogGroupName: !Join ["", ["/aws/lambda/", !Ref EnvironmentName, "-scoring-", !Select [2, !Split ["/", !Ref "AWS::StackId"]]]]
       RetentionInDays: 30
 
   FunctionRole:
