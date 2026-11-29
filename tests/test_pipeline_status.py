@@ -114,3 +114,45 @@ class WorkflowTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WaitTests(unittest.TestCase):
+    """The release workflow follows the run for minutes after the approval; it never follows the hours of training."""
+
+    def run_wait(self, states, **options):
+        """`states`: the status of the run on each poll. Returns (exit code, printed lines, polls made)."""
+        lines, polls = [], []
+
+        class Flow(FakeStepFunctions):
+            def list_executions(self, stateMachineArn, maxResults):
+                state = states[min(len(polls), len(states) - 1)]
+                polls.append(state)
+                return {"executions": [execution(state)]}
+
+        flow = Flow([], events=[{"stateEnteredEventDetails": {"name": "EvaluateAndPublish"}}])
+        ticks = iter(range(0, 100000, 60))
+        code = ps.wait(flow, "machine", out=lines.append, sleep=lambda _: None, clock=lambda: next(ticks), **options)
+        return code, lines, polls
+
+    def test_it_returns_zero_only_when_the_run_succeeded(self):
+        code, lines, _ = self.run_wait(["RUNNING", "RUNNING", "SUCCEEDED"])
+        self.assertEqual(code, 0)
+        self.assertIn("run run-1: RUNNING EvaluateAndPublish", lines[0])
+        self.assertEqual(lines[-1], "run run-1: SUCCEEDED")
+
+    def test_a_failed_or_stopped_run_ends_with_one(self):
+        for state in ("FAILED", "TIMED_OUT", "ABORTED"):
+            code, lines, _ = self.run_wait(["RUNNING", state])
+            self.assertEqual(code, 1, state)
+            self.assertIn(f"run run-1: {state}", lines)
+
+    def test_it_gives_up_when_the_time_is_up_and_says_how_to_look(self):
+        code, lines, polls = self.run_wait(["RUNNING"], timeout_minutes=5)
+        self.assertEqual(code, 1)
+        self.assertIn("still RUNNING EvaluateAndPublish after 5 minutes", lines[-1])
+        self.assertLess(len(polls), 20)           # it stops, it does not poll forever
+
+    def test_no_run_at_all_is_a_failure(self):
+        lines = []
+        code = ps.wait(FakeStepFunctions([]), "machine", out=lines.append, sleep=lambda _: None)
+        self.assertEqual((code, lines), (1, ["FAIL: no pipeline run exists"]))

@@ -3,6 +3,21 @@
 Everything is started from **GitHub → Actions → the workflow → Run workflow**. Waiting is most of the time (about 3.5 hours for a
 first real run). The one rule: **deploy → pipeline → model-release (promote) → model-release (answer approval) → deploy → demo → monitor → performance → collect-results → teardown**.
 
+## The short way: three buttons
+
+The ten steps below are also available as three **5 Release** workflows. Each only calls the workflows in the table, in order, so
+behaviour is the same; the cuts fall where a person has to act or where the AWS login (one hour) would run out.
+
+| Button | Runs, in order | Takes | Then you |
+|---|---|---|---|
+| **5 Release · 1 build and train** | deploy (images, stack, start the real-data run) | about 30 min | wait 2 to 3 hours for the approval e-mail, review the run in MLflow |
+| **5 Release · 2 approve and serve** (`model_version`) | model-release promote → answer approval → wait for the evaluation and publish → deploy (serve, smoke test, verify) | about 1 hour | |
+| **5 Release · 3 demo and monitor** | demo traffic → monitor reference → 6 minute pause → monitor report | about 25 min | open the Evidently UI; **power** `stop` when done |
+
+Each button ends with a summary that says what to do next. Not in a button, on purpose: **collect-results** (once, at the very end),
+**performance**, **power** and **teardown** (they delete or cost money). A rejected model is a manual **model-release** run with
+`decision = reject`. The pause in button 3 is there because the prediction log reaches S3 through Firehose, which buffers up to 5 minutes.
+
 ## 0. Once per AWS account and region (not in GitHub)
 
 1. From an admin shell for that account: `AWS_REGION=<region> GITHUB_REPO=<owner/name> bash scripts/bootstrap_github_oidc.sh`.

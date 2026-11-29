@@ -1,6 +1,6 @@
 # Workflows: what each option does
 
-Ten workflows, one page. The display-name prefixes group them by lifecycle. **Automatic** ones start by themselves; every other workflow is started by hand
+Thirteen workflows, one page. The display-name prefixes group them by lifecycle. **Automatic** ones start by themselves; every other workflow is started by hand
 (**Actions → the workflow → Run workflow**), and the automatic ones also have a Run workflow button. For the click order see
 [RUN-ORDER.md](RUN-ORDER.md); for what CI runs see [cicd.md](cicd.md).
 
@@ -21,6 +21,9 @@ different regions.
 | **3 Model** | **pipeline** | by hand | yes | starts, stops a training run | Train on real data; check or stop a run |
 | **3 Model** | **model-release** | by hand | yes | model alias and pipeline decision | Promote a version, then approve or reject the waiting run |
 | **3 Model** | **collect-results** | by hand, once, at the very end | yes | no (opens a pull request) | Pull the aggregate results from S3 into the repo for the report |
+| **5 Release** | **1 build and train** | by hand | yes | same as deploy | Deploy and start the real-data run, then stop (the training is not followed) |
+| **5 Release** | **2 approve and serve** | by hand | yes | model alias, pipeline decision, serves the model | Promote, answer the approval, wait for the publish, deploy (serve). Needs `model_version` |
+| **5 Release** | **3 demo and monitor** | by hand | yes | writes reports to S3 | Traffic through the API, Evidently reference, then the first drift report |
 | **4 Ops** | **demo** | by hand | yes | writes a page to S3 | Replay stays through the live API |
 | **4 Ops** | **monitor** | by hand | yes | writes reports to S3 | Build the Evidently reference, make the drift report |
 | **4 Ops** | **performance** | by hand | yes | API requests and logs | Bounded Locust load against the deployed API using temporary Hospital B payloads |

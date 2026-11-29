@@ -37,6 +37,41 @@ on:
       reason:
         description: Approval only. Why (stored when rejecting)
         default: ""
+  # Called by the release workflows (the same inputs and defaults as the manual start; see the descriptions above).
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: false
+        default: dev
+      region:
+        type: string
+        required: false
+        default: environment default
+      operation:
+        type: string
+        required: false
+        default: promote
+      model_version:
+        type: string
+        required: false
+        default: ""
+      require_real_data:
+        type: boolean
+        required: false
+        default: true
+      decision:
+        type: string
+        required: false
+        default: approve
+      execution:
+        type: string
+        required: false
+        default: ""
+      reason:
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: read

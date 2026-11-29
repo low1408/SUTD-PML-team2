@@ -88,10 +88,13 @@ class ImagePrebuildTests(unittest.TestCase):
 
 class AwsWorkflowsStayManualTests(unittest.TestCase):
     def test_high_impact_operations_are_still_manual(self):
+        callable_by_release = {"deploy", "model-release", "demo", "monitor"}     # also reusable by the release buttons
         for name in (
             "deploy", "pipeline", "model-release", "demo", "monitor", "performance", "power", "teardown", "collect-results",
+            "release-1-train", "release-2-serve", "release-3-demo",
         ):
-            self.assertEqual(list(load(f"{name}.yml")["on"]), ["workflow_dispatch"], name)
+            expected = ["workflow_call", "workflow_dispatch"] if name in callable_by_release else ["workflow_dispatch"]
+            self.assertEqual(sorted(load(f"{name}.yml")["on"]), expected, name)
 
     def test_every_workflow_keeps_a_manual_option(self):
         for path in WORKFLOWS.glob("*.yml"):
@@ -110,6 +113,9 @@ class WorkflowOrganizationTests(unittest.TestCase):
         "demo.yml": "4 Ops · demo",
         "monitor.yml": "4 Ops · monitor",
         "performance.yml": "4 Ops · performance",
+        "release-1-train.yml": "5 Release · 1 build and train",
+        "release-2-serve.yml": "5 Release · 2 approve and serve",
+        "release-3-demo.yml": "5 Release · 3 demo and monitor",
     }
 
     def test_sidebar_names_keep_the_lifecycle_groups_without_renaming_files(self):

@@ -37,6 +37,37 @@ on:
       seed:
         description: Which random stays. A different number picks different ones
         default: "42"
+  # Called by the release workflows (the same inputs and defaults as the manual start; see the descriptions above).
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: false
+        default: dev
+      region:
+        type: string
+        required: false
+        default: environment default
+      split:
+        type: string
+        required: false
+        default: validation
+      mode:
+        type: string
+        required: false
+        default: ward
+      beds:
+        type: string
+        required: false
+        default: "12"
+      stays:
+        type: string
+        required: false
+        default: "300"
+      seed:
+        type: string
+        required: false
+        default: "42"
 
 permissions:
   contents: read

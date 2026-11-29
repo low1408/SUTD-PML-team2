@@ -27,6 +27,25 @@ on:
       days:
         description: Report only. Days of prediction log to compare
         default: "1"
+  # Called by the release workflows (the same inputs and defaults as the manual start; see the descriptions above).
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: false
+        default: dev
+      region:
+        type: string
+        required: false
+        default: environment default
+      action:
+        type: string
+        required: false
+        default: report
+      days:
+        type: string
+        required: false
+        default: "1"
 
 permissions:
   contents: read
