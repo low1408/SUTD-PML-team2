@@ -56,6 +56,41 @@ on:
       model_version:
         description: MLflow on ECS only. Published model version to deploy (full deploy). Empty = the newest one the pipeline published and had approved
         default: ""
+  # Called by the release workflows (the same inputs and defaults as the manual start; see the descriptions above).
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: false
+        default: dev
+      region:
+        type: string
+        required: false
+        default: environment default
+      mode:
+        type: string
+        required: false
+        default: auto
+      retrain:
+        type: string
+        required: false
+        default: auto
+      dry_run:
+        type: boolean
+        required: false
+        default: false
+      force_prepare:
+        type: boolean
+        required: false
+        default: false
+      model_version:
+        type: string
+        required: false
+        default: ""
+      model_uri:
+        type: string
+        required: false
+        default: models:/sepsis-warning@production
 
 permissions:
   contents: read

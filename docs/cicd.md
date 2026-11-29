@@ -142,6 +142,14 @@ The plan is printed in the run summary with the reason for each stage. A run tha
 | 3 | A model is published and none is served: serves it, runs the smoke test |
 | later | Only what changed: docs do nothing; serving code serves again; training code retrains |
 
+## The release buttons
+
+`5 Release · 1 build and train`, `· 2 approve and serve` and `· 3 demo and monitor` chain existing workflows with `workflow_call`
+(deploy, model-release, demo and monitor can be started by hand or called). They set no concurrency group of their own, because the
+called workflow has one and a shared group would deadlock it. Each step that needs AWS is its own job with its own login, which is
+why a long step (the training) is never followed: button 1 ends when the run has started. The inputs of the two trigger blocks of
+each callable workflow must stay in step (a test checks names, defaults and types).
+
 ## What stays manual, and why
 
 * **model-release** keeps `promote` and `answer approval` as separate manual operations. A different person reviews and approves each

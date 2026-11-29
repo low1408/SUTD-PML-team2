@@ -3,6 +3,7 @@
 
     python scripts/aws_pipeline_status.py status --stack sepsis-dev --region ap-southeast-2
     python scripts/aws_pipeline_status.py stop   --stack sepsis-dev --region ap-southeast-2
+    python scripts/aws_pipeline_status.py wait   --stack sepsis-dev --region ap-southeast-2 --timeout-minutes 45
 
 Why: a real-data run takes hours and GitHub's AWS login lasts one hour, so the workflow starts the run and ends instead of
 following it (run 5 died of an expired token while the run itself carried on in AWS). This answers the questions a person has
@@ -12,6 +13,7 @@ what to do next. ``stop`` ends the run (Step Functions also stops the Fargate ta
 
 import argparse
 import sys
+import time
 from datetime import UTC, datetime
 
 NEXT = {
@@ -88,6 +90,38 @@ def status(stepfunctions, ecs, machine: str, cluster: str, out=print, now: datet
     return 0
 
 
+def wait(stepfunctions, machine: str, timeout_minutes: float = 45, interval: float = 30, out=print,
+         sleep=time.sleep, clock=time.monotonic) -> int:
+    """Follow the latest run until it ends. 0 only when it SUCCEEDED; 1 for any other end, or when the time is up.
+
+    Used by the release workflow after the approval, when the evaluation and the publish still have to finish (minutes). It is
+    kept under an hour so one AWS login covers it; the training itself is never followed this way.
+    """
+    deadline = clock() + timeout_minutes * 60
+    last = None
+    while True:
+        execution = latest(stepfunctions, machine)
+        if not execution:
+            out("FAIL: no pipeline run exists")
+            return 1
+        state = execution["status"]
+        step = current_step(stepfunctions, execution["executionArn"]) if state == "RUNNING" else ""
+        shown = f"{state} {step}".strip()
+        if shown != last:
+            out(f"run {execution['name']}: {shown}")
+            last = shown
+        if state == "SUCCEEDED":
+            return 0
+        if state != "RUNNING":
+            for line in failures(stepfunctions, execution["executionArn"]) or ["no failure details were recorded"]:
+                out(f"  {line}")
+            return 1
+        if clock() > deadline:
+            out(f"FAIL: run {execution['name']} is still {shown} after {timeout_minutes:g} minutes; check it with the pipeline workflow (action status)")
+            return 1
+        sleep(interval)
+
+
 def stop(stepfunctions, machine: str, out=print) -> int:
     execution = latest(stepfunctions, machine)
     if not execution or execution["status"] != "RUNNING":
@@ -101,9 +135,10 @@ def stop(stepfunctions, machine: str, out=print) -> int:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("action", choices=["status", "stop"])
+    parser.add_argument("action", choices=["status", "stop", "wait"])
     parser.add_argument("--stack", required=True)
     parser.add_argument("--region", required=True)
+    parser.add_argument("--timeout-minutes", type=float, default=45, help="wait only")
     args = parser.parse_args(argv)
     import boto3
 
@@ -115,6 +150,8 @@ def main(argv=None) -> int:
     stepfunctions = session.client("stepfunctions")
     if args.action == "stop":
         return stop(stepfunctions, found["PipelineArn"])
+    if args.action == "wait":
+        return wait(stepfunctions, found["PipelineArn"], args.timeout_minutes)
     return status(stepfunctions, session.client("ecs"), found["PipelineArn"], found.get("EcsClusterArn", f"{args.stack}-training-cluster"))
 
 
