@@ -231,13 +231,13 @@ jobs:
 
       - name: Build and push the images for this commit (already existing ones are reused)
         if: steps.stack.outputs.exists == 'true'
-        env:
-          ENVIRONMENT: dev
-          AWS_REGION: ${{ steps.target.outputs.region }}
-          TAG: ${{ github.sha }}
-          IMAGES_PARALLEL: "1"
+        uses: ./.github/actions/build-images
+        with:
+          environment: dev
+
+      - name: Say what was pushed
+        if: steps.stack.outputs.exists == 'true'
         run: |
-          bash scripts/aws_deploy.sh images
           echo "### Images pushed for ${GITHUB_SHA:0:12}" >> "$GITHUB_STEP_SUMMARY"
           echo "A later deploy of this commit reuses them and skips the build." >> "$GITHUB_STEP_SUMMARY"
 

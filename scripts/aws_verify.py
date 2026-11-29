@@ -391,7 +391,8 @@ def check_function(result: Result, lambda_client, items: list[dict], outputs: di
     scoring = [f for f in functions if "scoring" in f["physical"] or "scoring" in f["logical"].lower()]
     if not scoring:
         result.add("FAIL" if expect_model else "WARN", "Lambda scoring function",
-                   "not deployed yet (expected after a full deploy)" if not expect_model else "not found in the stack")
+                   "not deployed yet (expected after a full deploy)" if not expect_model
+                   else "not found in the stack: no model has been served in this environment yet (promote and approve one, then deploy with mode full deploy)")
         return
     for function in scoring:
         def check(function=function):

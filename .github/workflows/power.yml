@@ -60,6 +60,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: ${{ inputs.environment }}
+    env:
+      ENVIRONMENT: ${{ inputs.environment }}
+      CONFIRM_PROD: ${{ inputs.environment == 'prod' && 'yes' || '' }}
+      TAG: ${{ github.sha }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -78,9 +82,6 @@ jobs:
       - name: Verify the deployment
         if: inputs.action == 'verify'
         env:
-          ENVIRONMENT: ${{ inputs.environment }}
-          AWS_REGION: ${{ steps.target.outputs.region }}
-          TAG: ${{ github.sha }}
           EXPECT: ${{ inputs.expect_model && '--expect-model' || '' }}
         run: bash scripts/aws_deploy.sh verify --tag "" ${EXPECT:+"$EXPECT"}
 
@@ -88,9 +89,6 @@ jobs:
       - name: Power ${{ inputs.action }}
         if: inputs.action != 'verify'
         env:
-          ENVIRONMENT: ${{ inputs.environment }}
-          CONFIRM_PROD: ${{ inputs.environment == 'prod' && 'yes' || '' }}
-          AWS_REGION: ${{ steps.target.outputs.region }}
           ACTION: ${{ inputs.action }}
           COMPONENT: ${{ inputs.component }}
           ALLOW_CIDR: ${{ inputs.allow_cidr }}

@@ -78,7 +78,8 @@ class ImagePrebuildTests(unittest.TestCase):
         for forbidden in ("aws_deploy.sh stack", "aws_deploy.sh serve", "aws_deploy.sh retrain", "aws_deploy.sh publish",
                           "cloudformation deploy", "power", "update-service"):
             self.assertNotIn(forbidden, self.text, forbidden)
-        self.assertIn("aws_deploy.sh images", self.text)
+        build = next(step for step in self.images["steps"] if str(step.get("uses", "")).endswith("/build-images"))
+        self.assertEqual(build["with"]["environment"], "dev")            # the shared action runs aws_deploy.sh images
 
     def test_it_uses_the_short_lived_role_only(self):
         self.assertEqual(self.images["permissions"]["id-token"], "write")

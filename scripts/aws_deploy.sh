@@ -10,6 +10,7 @@
 #   bash scripts/aws_deploy.sh diagnose              print why a deploy failed: stack events, then each service's stopped tasks and their logs
 #   bash scripts/aws_deploy.sh stack                 create/update the stack (storage, MLflow App, roles, budget)
 #   bash scripts/aws_deploy.sh images                build and push the lambda, training and scoring images
+#   bash scripts/aws_deploy.sh stack-and-images      stack update and images in the safe order (images first when the stack exists)
 #   bash scripts/aws_deploy.sh fetch-data            copy PhysioNet Challenge 2019 from the open-data S3 bucket into ours (server-side copy)
 #   bash scripts/aws_deploy.sh data [DIR]            upload combined.parquet + splits.csv (+ summary) for training
 #   bash scripts/aws_deploy.sh train [ARGS...]       SageMaker training job on spot; registers @candidate
@@ -334,6 +335,26 @@ build_one_image() {  # build_one_image KIND REPOSITORY_URI
   docker push --quiet "$repo:$image_tag"
 }
 
+# stack-and-images: update the stack and build this commit's images, in the order that cannot break running services.
+# The services start from a command in the template and an image tag from this script; a template that changes the command
+# needs an image that has it. With an existing stack the registries exist, so the images come first (deploy run 36: the new
+# template ran on the old image and MLflow crashed with "No module named sepsis_warning.lifecycle"). On the first create
+# there is no registry yet: stack, images, then stack again to create the services.
+cmd_stack_and_images() {
+  local name registries=true
+  for name in LambdaRepositoryUri TrainingRepositoryUri ToolsRepositoryUri; do
+    [ -n "$(output "$name" 2>/dev/null || true)" ] || registries=false
+  done
+  if $registries; then
+    cmd_images
+    cmd_stack
+  else
+    cmd_stack
+    cmd_images
+    cmd_stack
+  fi
+}
+
 cmd_images() {
   local registry; registry="$(account).dkr.ecr.$AWS_REGION.amazonaws.com"
   aws ecr get-login-password | docker login --username AWS --password-stdin "$registry" >/dev/null
@@ -584,12 +605,23 @@ cmd_promote_task() {
     --env "JOB_OUTPUT=s3://$(output ArtifactBucketName)/training-output/promote-$MODEL_VERSION-$(date +%s)/"
 }
 
+# require_prepared_data BUCKET FOLDER: stop early, with what to do, when the prepared data is not in S3 yet. A task that finds
+# an empty data channel fails only after it has started (monitor run 10: "no combined.parquet ... 0 file(s)").
+require_prepared_data() {
+  local bucket="$1" folder="$2" file missing=()
+  for file in combined.parquet splits.csv; do
+    aws s3api head-object --bucket "$bucket" --key "data/$folder/$file" >/dev/null 2>&1 || missing+=("$file")
+  done
+  [ "${#missing[@]}" = 0 ] || fail "s3://$bucket/data/$folder/ has no ${missing[*]} yet. Run the pipeline workflow (action start, prepare ticked) and wait until its prepare step has finished, then run this again."
+}
+
 # monitor-reference: build the Evidently reference (hospital A validation, frozen model) as a one-off task in the VPC.
 cmd_monitor_reference() {
   local tracking bucket; tracking="$(output MlflowTrackingUri)"; bucket="$(output ArtifactBucketName)"
   [ -n "$tracking" ] || tracking="$(output MlflowAppArn)"
   [ -n "$tracking" ] || fail "the stack has no MLflow output; deploy it first"
   [ "$(output MlflowBackend)" != ecs ] || cmd_power require-on --component mlflow || fail "start MLflow first: the power workflow with action start"
+  require_prepared_data "$bucket" "${DATA_FOLDER:-physionet}"
   "$PYTHON" "$ROOT/scripts/aws_run_task.py" --stack "$STACK" --region "$AWS_REGION" --role task \
     --image-tag "training-$TAG" --family monitor-reference \
     --env HP_mode=monitor_reference --env "HP_mlflow_tracking_uri=$tracking" --env "HP_publish_bucket=$bucket" \
@@ -667,6 +699,7 @@ case "${1:-}" in
   stack) shift; cmd_stack "$@" ;;
   outputs) cmd_outputs ;;
   images) cmd_images ;;
+  stack-and-images) cmd_stack_and_images ;;
   data) shift; cmd_data "$@" ;;
   fetch-data) cmd_fetch_data ;;
   train) shift; cmd_train "$@" ;;

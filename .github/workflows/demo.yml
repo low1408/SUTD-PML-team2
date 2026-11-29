@@ -51,6 +51,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment: ${{ inputs.environment }}
+    env:
+      ENVIRONMENT: ${{ inputs.environment }}
+      CONFIRM_PROD: ${{ inputs.environment == 'prod' && 'yes' || '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -78,9 +81,6 @@ jobs:
 
       - name: Replay stays through the live endpoint
         env:
-          ENVIRONMENT: ${{ inputs.environment }}
-          CONFIRM_PROD: ${{ inputs.environment == 'prod' && 'yes' || '' }}
-          AWS_REGION: ${{ steps.target.outputs.region }}
           SPLIT: ${{ inputs.split }}
           MODE: ${{ inputs.mode }}
           BEDS: ${{ inputs.beds }}
