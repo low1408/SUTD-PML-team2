@@ -59,7 +59,9 @@ class DeployWorkflowTests(unittest.TestCase):
         self.assertEqual(self.workflow["permissions"]["id-token"], "write")
         self.assertNotIn("secrets.AWS", self.text)
         self.assertNotIn("aws-access-key-id", self.text)
-        self.assertIn("./.github/actions/aws-target", self.text)
+        self.assertIn("./.github/actions/aws-environment", self.text)
+        environment_action = (PATH.parents[2] / ".github" / "actions" / "aws-environment" / "action.yml")
+        self.assertIn("./.github/actions/aws-target", environment_action.read_text(encoding="utf-8"))
         expanded = workflow_steps("deploy.yml", "deploy")
         credentials = next(step for step in expanded if step.get("uses", "").startswith("aws-actions/configure-aws-credentials@"))
         self.assertEqual(credentials["with"]["role-to-assume"], "${{ steps.resolve.outputs.role }}")
@@ -70,7 +72,9 @@ class DeployWorkflowTests(unittest.TestCase):
             self.assertIn(f"github-deploy-{environment}-${{AWS::Region}}", template)
         resolver = (PATH.parents[2] / "scripts" / "resolve_aws_target.py").read_text(encoding="utf-8")
         self.assertIn('role = f"arn:aws:iam::{account_id}:role/github-deploy-{environment}-{region}"', resolver)
-        self.assertIn("./.github/actions/aws-target", self.text)
+        self.assertIn("./.github/actions/aws-environment", self.text)
+        environment_action = (PATH.parents[2] / ".github" / "actions" / "aws-environment" / "action.yml")
+        self.assertIn("./.github/actions/aws-target", environment_action.read_text(encoding="utf-8"))
 
     def test_explicit_role_takes_precedence_over_account_role(self):
         action = (PATH.parents[2] / ".github" / "actions" / "aws-target" / "action.yml").read_text(encoding="utf-8")
