@@ -56,7 +56,7 @@ def render(flow: str, step: str, results: dict[str, str] | None = None) -> str:
     letters = [chr(ord("A") + i) for i in range(len(found))]
     chain = " --> ".join(f'{letter}["{label}"]' for letter, (_, label) in zip(letters, found, strict=True))
     lines = ["```mermaid", "flowchart LR", f"  {chain}"]
-    for key, (name, style) in STYLE.items():
+    for name, style in STYLE.values():
         lines.append(f"  classDef {name} {style}")
     for letter, (job, _) in zip(letters, found, strict=True):
         state = results.get(job, "todo")

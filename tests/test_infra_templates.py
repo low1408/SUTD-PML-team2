@@ -20,6 +20,22 @@ class TemplateTests(unittest.TestCase):
             self.assertNotIn("!Condition", block, f"{path.name}: Fn::Condition is not supported in Rules")
             self.assertNotIn("Fn::Condition", block, f"{path.name}: Fn::Condition is not supported in Rules")
 
+    def test_a_log_group_that_outlives_its_stack_never_has_a_reusable_name(self):
+        # A retained log group with a fixed name made the next create fail with "already exists". Every retained group's name must
+        # contain the id of its stack, which is new for each create.
+        checked = 0
+        for path in TEMPLATES:
+            text = path.read_text(encoding="utf-8")
+            for match in re.finditer(r"^  (\w+):\n(?:    .*\n|\n|  #.*\n)*?    Type: AWS::Logs::LogGroup\n((?:    .*\n)+)", text, flags=re.M):
+                body = match.group(2)
+                if "DeletionPolicy: Retain" not in body:
+                    continue
+                checked += 1
+                name = re.search(r"LogGroupName: (.*)", body)
+                self.assertIsNotNone(name, f"{path.name} {match.group(1)}")
+                self.assertIn("AWS::StackId", name.group(1), f"{path.name} {match.group(1)}: a retained log group needs the stack id in its name")
+        self.assertGreaterEqual(checked, 3)   # the scoring, drift and Fargate groups
+
     def test_no_yaml_null_values(self):
         # CloudFormation rejects "'null' values are not allowed in templates" (for example ResultPath: null
         # in a Step Functions definition) when the stack is created, and cfn-lint does not.

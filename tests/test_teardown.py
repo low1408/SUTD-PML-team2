@@ -162,6 +162,24 @@ class TeardownTests(unittest.TestCase):
         self.assertIn(("delete_repository", {"repositoryName": "sepsis-dev/training", "force": True}), removed)
         self.assertEqual([kw["KeyId"] for m, kw in removed if m == "schedule_key_deletion"], ["key-1"])
 
+    def test_log_groups_that_carry_a_stack_id_and_the_old_fixed_one_are_all_found(self):
+        existing = ["/aws/lambda/sepsis-dev-scoring", "/aws/lambda/sepsis-dev-scoring-1111-2222", "/aws/lambda/sepsis-dev-drift-3333",
+                    "/aws/lambda/sepsis-dev-scoring2", "/aws/lambda/sepsis-dev2-scoring-4444", "/sepsis-dev/scoring-api",
+                    "/sepsis-dev/scoring-api-5555", "/sepsis-dev/scoring-apis"]
+
+        def describe(logGroupNamePrefix):
+            return {"logGroups": [{"logGroupName": n} for n in existing if n.startswith(logGroupNamePrefix)]}
+
+        def absent(*_a, **_k):
+            raise Exception("ResourceNotFoundException")
+        clients = {"sts": Namespace(get_caller_identity=lambda: {"Account": "1"}), "s3": Namespace(head_bucket=absent),
+                   "ecr": Namespace(describe_repositories=absent), "dynamodb": Namespace(describe_table=absent),
+                   "logs": Namespace(describe_log_groups=describe), "kms": Namespace(get_paginator=absent)}
+        found = [name for kind, name in teardown.leftovers(clients, "sepsis-dev", "ap-southeast-2") if kind == "AWS::Logs::LogGroup"]
+        self.assertEqual(sorted(found), [
+            "/aws/lambda/sepsis-dev-drift-3333", "/aws/lambda/sepsis-dev-scoring", "/aws/lambda/sepsis-dev-scoring-1111-2222",
+            "/sepsis-dev/scoring-api", "/sepsis-dev/scoring-api-5555"])
+
     def test_validation_failures_come_from_describe_events(self):
         spec = importlib.util.spec_from_file_location("aws_stack_failures", ROOT / "scripts" / "aws_stack_failures.py")
         failures = importlib.util.module_from_spec(spec)

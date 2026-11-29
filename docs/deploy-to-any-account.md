@@ -191,7 +191,7 @@ From GitHub: Actions → **2. Environment** → Run workflow, `action = teardown
 |---|---|
 | empty (default) | Nothing. It lists what would be removed. |
 | `sepsis-dev` (the stack name) | The CloudFormation stack. Models, data, keys, images and logs stay. |
-| `sepsis-dev everything` | The stack plus the retained resources: both S3 buckets with every object version (all published models and training outputs), the ECR repositories, the DynamoDB table, the log groups, and the template bucket. The KMS key is scheduled for deletion in 7 days, the shortest AWS allows. This cannot be undone. |
+| `sepsis-dev everything` | The stack plus the retained resources: both S3 buckets with every object version (all published models and training outputs), the ECR repositories, the DynamoDB table, the log groups (found by their name prefix; the Lambda and Fargate log groups carry the id of the stack that made them, so a re-created stack never collides with an old group), and the template bucket. The KMS key is scheduled for deletion in 7 days, the shortest AWS allows. This cannot be undone. |
 
 Any other text changes nothing and the run fails with what to type. Leave the box empty to only list what would go. `staging` and `prod` also wait for their required reviewers. From a shell:
 
