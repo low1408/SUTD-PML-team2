@@ -154,22 +154,38 @@ class WorkflowOrganizationTests(unittest.TestCase):
         self.assertEqual(len(credential_steps), 1)
         self.assertEqual(credential_steps[0]["with"]["role-to-assume"], "${{ steps.resolve.outputs.role }}")
 
-    def test_every_aws_workflow_uses_the_shared_target_action(self):
+    def test_every_aws_workflow_uses_the_shared_environment_action(self):
         names = (
-            "approve.yml", "collect-results.yml", "demo.yml", "deploy.yml", "images.yml", "monitor.yml",
+            "approve.yml", "collect-results.yml", "demo.yml", "deploy.yml", "monitor.yml",
             "performance.yml", "pipeline.yml", "power.yml", "promote.yml", "teardown.yml", "verify.yml",
         )
         for name in names:
             workflow = load(name)
-            target = next(
+            setup = next(
                 step for job in workflow["jobs"].values() for step in job.get("steps", [])
-                if step.get("uses") == "./.github/actions/aws-target"
+                if step.get("uses") == "./.github/actions/aws-environment"
             )
-            self.assertEqual(
-                set(target["with"]),
-                {"environment", "region", "default-region", "account-id", "role-arn"},
-                name,
-            )
+            self.assertEqual(set(setup["with"]), {
+                "environment", "region", "default-region", "account-id", "role-arn", "requirements-file",
+            }, name)
+            self.assertEqual(setup.get("id"), "target", name)
+
+    def test_images_workflow_installs_python_only_when_registry_exists(self):
+        workflow = load("images.yml")
+        steps = next(iter(workflow["jobs"].values()))["steps"]
+        python_setup = next(step for step in steps if step.get("uses") == "./.github/actions/python-tools")
+        self.assertEqual(python_setup["if"], "steps.stack.outputs.exists == 'true'")
+
+    def test_shared_environment_action_composes_target_and_python_setup(self):
+        action = yaml.safe_load(
+            (ROOT / ".github" / "actions" / "aws-environment" / "action.yml").read_text(encoding="utf-8")
+        )
+        self.assertEqual(
+            [step["uses"] for step in action["runs"]["steps"]],
+            ["./.github/actions/aws-target", "./.github/actions/python-tools"],
+        )
+        self.assertEqual(action["outputs"]["region"]["value"], "${{ steps.target.outputs.region }}")
+        self.assertEqual(action["outputs"]["role"]["value"], "${{ steps.target.outputs.role }}")
 
     def test_local_composites_are_expanded_for_behavior_assertions(self):
         steps = workflow_steps("deploy.yml", "deploy")

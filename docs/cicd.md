@@ -38,8 +38,7 @@ history stay unchanged.
 | Concern | Source of truth | Update it when… |
 |---|---|---|
 | Workflow entry points, triggers, permissions, and job order | `.github/workflows/<name>.yml` | Adding or changing an Actions operation |
-| Shared AWS target resolution and OIDC credentials | `.github/actions/aws-target/action.yml`, `scripts/resolve_aws_target.py` | Changing environment/region/role setup |
-| Shared locked Python setup | `.github/actions/python-tools/action.yml` | Changing Python or common dependency installation |
+| Shared AWS credentials and locked Python setup | `.github/actions/aws-environment/action.yml`, `.github/actions/aws-target/action.yml`, `.github/actions/python-tools/action.yml`, `scripts/resolve_aws_target.py` | Changing environment/region/role setup or Python dependencies |
 | Which checks and deploy stages a file change needs | `ci/change_rules.json` | Changing change classification or its CI/deploy impact |
 | Rule evaluation and deploy planning | `scripts/ci_changes.py`, `scripts/deploy_plan.py` | Changing classification or plan behavior |
 | Workflow contracts, change classification, and deploy-plan behavior | `tests/test_cicd.py`, `tests/test_ci_changes.py`, `tests/test_deploy_plan.py` | Changing triggers, shared setup, file impacts, or deploy planning |

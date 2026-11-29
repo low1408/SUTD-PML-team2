@@ -76,7 +76,7 @@ jobs:
           fetch-depth: 0   # the plan compares this commit with the one each stage last ran for
           persist-credentials: false
 
-      - uses: ./.github/actions/aws-target
+      - uses: ./.github/actions/aws-environment
         id: target
         with:
           environment: ${{ inputs.environment }}
@@ -84,6 +84,7 @@ jobs:
           default-region: ${{ vars.AWS_REGION }}
           account-id: ${{ vars.AWS_ACCOUNT_ID }}
           role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          requirements-file: requirements/training.txt
 
       - name: Summarize target
         env:
@@ -105,10 +106,6 @@ jobs:
           claims = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
           keys = ("sub", "aud", "iss", "repository", "environment", "ref", "job_workflow_ref")
           print(json.dumps({k: claims.get(k) for k in keys}, indent=2))' | tee -a "$GITHUB_STEP_SUMMARY" || true
-
-      - uses: ./.github/actions/python-tools
-        with:
-          requirements-file: requirements/training.txt
 
       - name: Plan the deploy from what changed
         id: plan

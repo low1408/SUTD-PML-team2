@@ -33,24 +33,28 @@ def workflow_steps(name: str, job_name: str | None = None) -> list[dict]:
     jobs = workflow["jobs"]
     selected = [jobs[job_name]] if job_name else jobs.values()
     result = []
+
+    def expand(step: dict, parent_id: str | None = None) -> None:
+        local_action = step.get("uses", "")
+        if not local_action.startswith("./.github/actions/"):
+            result.append(step)
+            return
+        action_path = ROOT / local_action.removeprefix("./")
+        action = yaml.safe_load((action_path / "action.yml").read_text(encoding="utf-8"))
+        inputs = {
+            key: spec.get("default", "")
+            for key, spec in action.get("inputs", {}).items()
+        }
+        inputs.update(step.get("with", {}))
+        for action_step in action["runs"]["steps"]:
+            expanded = _expand_inputs(copy.deepcopy(action_step), inputs)
+            expanded["_composite_action"] = local_action
+            expanded["_outer_step_id"] = step.get("id", parent_id)
+            if step.get("name"):
+                expanded["name"] = f"{step['name']} / {expanded.get('name', '')}"
+            expand(expanded, expanded["_outer_step_id"])
+
     for job in selected:
         for step in job.get("steps", []):
-            local_action = step.get("uses", "")
-            if not local_action.startswith("./.github/actions/"):
-                result.append(step)
-                continue
-            action_path = ROOT / local_action.removeprefix("./")
-            action = yaml.safe_load((action_path / "action.yml").read_text(encoding="utf-8"))
-            inputs = {
-                key: spec.get("default", "")
-                for key, spec in action.get("inputs", {}).items()
-            }
-            inputs.update(step.get("with", {}))
-            for action_step in action["runs"]["steps"]:
-                expanded = _expand_inputs(copy.deepcopy(action_step), inputs)
-                expanded["_composite_action"] = local_action
-                expanded["_outer_step_id"] = step.get("id")
-                if step.get("name"):
-                    expanded["name"] = f"{step['name']} / {expanded.get('name', '')}"
-                result.append(expanded)
+            expand(step)
     return result
