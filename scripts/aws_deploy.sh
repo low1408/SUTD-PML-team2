@@ -691,6 +691,25 @@ cmd_destroy() {
   "$PYTHON" "$ROOT/scripts/aws_teardown.py" "${extra[@]}" --yes --confirm "$CONFIRM_DESTROY"
 }
 
+# resolve_image_tag: a commit that changed nothing that goes into an image (workflows, docs, tests, templates) reuses the images
+# of the newest commit that has all of them, instead of building identical ones under a new tag. REUSE_IMAGES=yes turns it on
+# (the workflows do; a local run keeps the tag of its own commit). It only picks the tag, so it can never fail a command:
+# any problem leaves TAG as it was. Needs the full git history (fetch-depth: 0).
+resolve_image_tag() {
+  [ "${REUSE_IMAGES:-no}" = yes ] || return 0
+  local head chosen scoring=()
+  head="${GITHUB_SHA:-$(git -C "$ROOT" rev-parse HEAD)}"
+  [ "$TAG" = "$head" ] || return 0   # a tag chosen by hand stays
+  [ "$SERVING_MODE" != fargate ] || scoring=(--scoring)
+  chosen="$("$PYTHON" "$ROOT/scripts/aws_image_tag.py" resolve --stack "$STACK" --region "$AWS_REGION" --head "$head" ${scoring[@]+"${scoring[@]}"} || true)"
+  [ -z "$chosen" ] || TAG="$chosen"
+  export TAG
+}
+
+case "${1:-}" in
+  images|stack|stack-and-images|retrain|serve|publish|verify|demo|monitor-reference|monitor-report|promote-task|approve-run|pipeline|train|promote) resolve_image_tag ;;
+esac
+
 case "${1:-}" in
   validate) cmd_validate ;;
   verify) shift; cmd_verify "$@" ;;

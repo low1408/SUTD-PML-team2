@@ -41,6 +41,8 @@ Click a job to see its steps; the diagrams are in the **Summary** tab of the run
 fails at once, with what to do, if no approved model is published yet. `deploy_dry_run` prints the plan and changes nothing.
 With an existing stack the images are built before the stack update, so a changed service command never meets an old image.
 
+**Images are reused when nothing in them changed.** Images are tagged by commit and the registries are immutable, so a new commit used to mean three new images, even when only a workflow or a doc changed. Now every command that uses images first runs `scripts/aws_image_tag.py`: it finds the newest commit that has all the images and compares it with this commit. If none of the files that go into an image changed (`image_inputs` in `ci/change_rules.json`: the Dockerfile, `.dockerignore`, `pyproject.toml`, `requirements`, `README.md`, `src/sepsis_warning`), the deploy uses those images and builds nothing; otherwise it builds its own as before. The job log says which, in a line starting "Images:". It needs the full git history, so the AWS jobs check out with `fetch-depth: 0`; if the history or the registries cannot be read it builds. Switch it off with `REUSE_IMAGES` unset (local runs do not reuse).
+
 ## 3. Model: the `step` choice
 
 | `step` | What it does | Fields it uses |

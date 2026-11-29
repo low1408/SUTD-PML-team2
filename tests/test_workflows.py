@@ -144,6 +144,25 @@ class SharedPiecesTests(unittest.TestCase):
         self.assertEqual(load("4-demo-and-monitor.yml")["concurrency"]["group"], "aws-ops-${{ inputs.environment }}-lock")
 
 
+class ImageReuseTests(unittest.TestCase):
+    def test_every_form_that_uses_images_switches_the_reuse_on_once_at_the_top(self):
+        for name in FORMS:
+            self.assertEqual(load(name)["env"].get("REUSE_IMAGES"), "yes", name)
+
+    def test_a_job_that_logs_in_to_aws_fetches_the_history_to_compare_commits(self):
+        for name in FORMS:
+            for job_id, job in load(name)["jobs"].items():
+                uses = [step.get("uses", "") for step in job.get("steps", [])]
+                if not any(u.endswith("aws-environment") or u.endswith("aws-target") for u in uses):
+                    continue
+                checkout = next(step for step in job["steps"] if step.get("uses", "").startswith("actions/checkout"))
+                self.assertEqual(checkout["with"].get("fetch-depth"), 0, f"{name} {job_id}")
+
+    def test_the_script_picks_the_tag_before_any_command_that_uses_images(self):
+        for command in ("images", "stack-and-images", "serve", "verify", "retrain", "promote-task", "approve-run"):
+            self.assertRegex(SCRIPT, rf"(?s)images\|.*{command}.*\) resolve_image_tag")
+
+
 class ReleaseSafetyTests(unittest.TestCase):
     def setUp(self):
         self.jobs = load("3-train-and-release.yml")["jobs"]

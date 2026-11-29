@@ -82,6 +82,7 @@ env:
   ENVIRONMENT: ${{ inputs.environment }}
   CONFIRM_PROD: ${{ inputs.environment == 'prod' && 'yes' || '' }}
   TAG: ${{ github.sha }}
+  REUSE_IMAGES: "yes"   # a commit that changed nothing in an image reuses the newest images (scripts/aws_image_tag.py)
   BUDGET_EMAIL: ${{ vars.BUDGET_EMAIL }}
   ALERT_EMAIL: ${{ vars.ALERT_EMAIL }}
 
@@ -176,6 +177,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          fetch-depth: 0   # the image tag is chosen by comparing this commit with the ones that have images
           persist-credentials: false
 
       - uses: ./.github/actions/aws-environment
@@ -231,6 +233,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          fetch-depth: 0   # the image tag is chosen by comparing this commit with the ones that have images
           persist-credentials: false
 
       - uses: ./.github/actions/aws-environment
@@ -289,6 +292,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          fetch-depth: 0   # the image tag is chosen by comparing this commit with the ones that have images
           persist-credentials: false
 
       - uses: ./.github/actions/aws-environment
@@ -326,6 +330,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          fetch-depth: 0   # the image tag is chosen by comparing this commit with the ones that have images
           persist-credentials: false
 
       - uses: ./.github/actions/aws-environment
@@ -350,6 +355,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          fetch-depth: 0   # the image tag is chosen by comparing this commit with the ones that have images
           persist-credentials: false
 
       - uses: ./.github/actions/aws-environment
@@ -386,6 +392,7 @@ jobs:
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          fetch-depth: 0   # the image tag is chosen by comparing this commit with the ones that have images
           persist-credentials: false
 
       - uses: ./.github/actions/aws-environment
