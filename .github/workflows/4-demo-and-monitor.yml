@@ -38,31 +38,6 @@ on:
       demo_stays:
         description: "[all, demo-traffic] How many different stays to send (the drift report needs at least 200 requests)"
         default: "300"
-      demo_beds:
-        description: "[demo-ward] Stays on the ward (1 to 24)"
-        default: "12"
-      demo_seed:
-        description: "[all, demo-traffic, demo-ward] Which random stays (a different number picks different ones)"
-        default: "42"
-      monitor_days:
-        description: "[all, monitor-report] Days of prediction log for the drift report"
-        default: "1"
-      perf_sample_limit:
-        description: "[performance] Public dataset records downloaded per hospital (100 to 2000)"
-        type: number
-        default: 500
-      perf_users:
-        description: "[performance] Concurrent Locust users (1 to 10)"
-        type: number
-        default: 5
-      perf_spawn_rate:
-        description: "[performance] Users started per second (up to 2)"
-        type: number
-        default: 1
-      perf_duration:
-        description: "[performance] Test duration in seconds (10 to 120)"
-        type: number
-        default: 60
 
 permissions:
   contents: read
@@ -76,6 +51,14 @@ env:
   ENVIRONMENT: ${{ inputs.environment }}
   CONFIRM_PROD: ${{ inputs.environment == 'prod' && 'yes' || '' }}
   TAG: ${{ github.sha }}
+  # Fixed on purpose, so the form stays small. To tune a run, change them here in a pull request.
+  DEMO_BEDS: "12"            # stays on the ward replay (1 to 24)
+  DEMO_SEED: "42"            # which random stays are sent
+  MONITOR_DAYS: "1"          # days of prediction log in the drift report
+  PERF_SAMPLE_LIMIT: "500"   # public dataset records downloaded per hospital (100 to 2000)
+  PERF_USERS: "5"            # concurrent Locust users (1 to 10)
+  PERF_SPAWN_RATE: "1"       # users started per second (up to 2)
+  PERF_DURATION: "60"        # test duration in seconds (10 to 120)
   REUSE_IMAGES: "yes"   # a commit that changed nothing in an image reuses the newest images (scripts/aws_image_tag.py)
 
 jobs:
@@ -107,9 +90,9 @@ jobs:
 
       - name: Validate the numbers
         env:
-          BEDS: ${{ inputs.demo_beds }}
+          BEDS: ${{ env.DEMO_BEDS }}
           STAYS: ${{ inputs.demo_stays }}
-          SEED: ${{ inputs.demo_seed }}
+          SEED: ${{ env.DEMO_SEED }}
         run: |
           for value in "$BEDS" "$STAYS" "$SEED"; do
             case "$value" in ''|*[!0-9]*) echo "beds, stays and seed must be whole numbers" >&2; exit 1 ;; esac
@@ -128,9 +111,9 @@ jobs:
         env:
           SPLIT: ${{ inputs.demo_split }}
           MODE: ${{ inputs.step == 'demo-ward' && 'ward' || 'traffic' }}
-          BEDS: ${{ inputs.demo_beds }}
+          BEDS: ${{ env.DEMO_BEDS }}
           STAYS: ${{ inputs.demo_stays }}
-          SEED: ${{ inputs.demo_seed }}
+          SEED: ${{ env.DEMO_SEED }}
         run: bash scripts/aws_deploy.sh demo
 
   reference:
@@ -189,7 +172,7 @@ jobs:
 
       - name: Validate the report window
         env:
-          DAYS: ${{ inputs.monitor_days }}
+          DAYS: ${{ env.MONITOR_DAYS }}
         run: |
           case "$DAYS" in ''|*[!0-9]*) echo "days must be a whole number" >&2; exit 1 ;; esac
 
@@ -209,7 +192,7 @@ jobs:
 
       - name: Make the drift report as a task in the VPC
         env:
-          DAYS: ${{ inputs.monitor_days }}
+          DAYS: ${{ env.MONITOR_DAYS }}
         run: bash scripts/aws_deploy.sh monitor-report
 
   performance:
@@ -237,10 +220,10 @@ jobs:
 
       - name: Validate bounded load
         env:
-          SAMPLE_LIMIT: ${{ inputs.perf_sample_limit }}
-          USERS: ${{ inputs.perf_users }}
-          SPAWN_RATE: ${{ inputs.perf_spawn_rate }}
-          DURATION: ${{ inputs.perf_duration }}
+          SAMPLE_LIMIT: ${{ env.PERF_SAMPLE_LIMIT }}
+          USERS: ${{ env.PERF_USERS }}
+          SPAWN_RATE: ${{ env.PERF_SPAWN_RATE }}
+          DURATION: ${{ env.PERF_DURATION }}
         run: |
           python - <<'PY'
           import os
@@ -260,7 +243,7 @@ jobs:
 
       - name: Download and prepare temporary Hospital B payloads
         env:
-          SAMPLE_LIMIT: ${{ inputs.perf_sample_limit }}
+          SAMPLE_LIMIT: ${{ env.PERF_SAMPLE_LIMIT }}
         run: |
           set -euo pipefail
           python scripts/download_data.py --limit "$SAMPLE_LIMIT" --seed 42 --output "$RUNNER_TEMP/physionet"
@@ -308,9 +291,9 @@ jobs:
       - name: Run bounded Locust test
         env:
           LOCUST_PAYLOADS: ${{ runner.temp }}/hospital-b.jsonl
-          LOCUST_USERS: ${{ inputs.perf_users }}
-          LOCUST_SPAWN_RATE: ${{ inputs.perf_spawn_rate }}
-          LOCUST_DURATION: ${{ inputs.perf_duration }}
+          LOCUST_USERS: ${{ env.PERF_USERS }}
+          LOCUST_SPAWN_RATE: ${{ env.PERF_SPAWN_RATE }}
+          LOCUST_DURATION: ${{ env.PERF_DURATION }}
           API_URL: ${{ steps.api.outputs.url }}
           RUN_ID: ${{ github.run_id }}
           OUTPUT_DIR: ${{ runner.temp }}/locust-results
@@ -379,7 +362,7 @@ jobs:
                   echo "- Open the Evidently page (workflow 2, action **status**, prints the address). It reloads itself within about a minute."
                   echo "- When you are done: workflow 3 step **collect-results** (dry run first), then workflow 2 action **scale-to-zero**."
                 elif [ "$DEMO" != success ]; then
-                  echo "- The traffic failed. Check that a model is served: workflow 2, action **verify** with the expect-model box ticked."
+                  echo "- The traffic failed. Check that a model is served: workflow 2, action **verify**."
                 else
                   echo "- Read the failed job above. The reference needs the prepared data in S3 and MLflow switched on (workflow 2, **scale-up**)."
                 fi ;;

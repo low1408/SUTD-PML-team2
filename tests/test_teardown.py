@@ -202,8 +202,11 @@ class TeardownTests(unittest.TestCase):
         self.assertIn("CONFIRM_DESTROY", script)
         workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "2-env-lifecycle.yml").read_text(encoding="utf-8"))
         inputs = workflow[True]["workflow_dispatch"]["inputs"]
-        self.assertEqual(inputs["teardown_scope"]["default"], "plan only")
-        self.assertEqual(inputs["teardown_scope"]["options"], ["plan only", "stack only", "everything"])
+        self.assertEqual(inputs["teardown_confirm"]["default"], "")      # empty = only list what would go
+        text = " ".join(step.get("run", "") for step in workflow["jobs"]["teardown"]["steps"])
+        self.assertIn('"sepsis-$ENVIRONMENT") scope="stack only"', text)
+        self.assertIn('"sepsis-$ENVIRONMENT everything") scope="everything"', text)
+        self.assertIn("Nothing was changed", text)                       # anything else is refused
         self.assertEqual(inputs["action"]["default"], "status")             # nothing destructive is the default
         self.assertEqual(workflow["jobs"]["teardown"]["environment"], "${{ inputs.environment }}")
         self.assertEqual(workflow["permissions"]["id-token"], "write")

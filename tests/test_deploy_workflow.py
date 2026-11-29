@@ -28,8 +28,7 @@ class DeployWorkflowTests(unittest.TestCase):
 
     def test_the_deploy_plans_from_changes_and_can_be_overridden(self):
         self.assertEqual(self.inputs["deploy_mode"]["default"], "auto")
-        self.assertEqual(self.inputs["deploy_mode"]["options"], ["auto", "stack and images only", "full deploy"])
-        self.assertIs(self.inputs["deploy_dry_run"]["default"], False)
+        self.assertEqual(self.inputs["deploy_mode"]["options"], ["auto", "dry run", "stack and images only", "full deploy"])
         plan = self.steps("deploy-plan")
         self.assertEqual(plan["Plan the deploy from what changed"]["id"], "plan")
         self.assertEqual(plan["Plan the deploy from what changed"]["env"]["RETRAIN"], "no")      # training belongs to workflow 3
@@ -63,7 +62,7 @@ class DeployWorkflowTests(unittest.TestCase):
         self.assertIn("steps.serve.outcome == 'success'", steps["Verify every deployed component"]["if"])
 
     def test_a_dry_run_changes_nothing(self):
-        self.assertIn("!inputs.deploy_dry_run", self.jobs["deploy-serve"]["if"])            # the plan also turns every flag off
+        self.assertIn("inputs.deploy_mode != 'dry run'", self.jobs["deploy-serve"]["if"])            # the plan also turns every flag off
 
     def test_credentials_come_from_oidc_only(self):
         self.assertEqual(self.workflow["permissions"]["id-token"], "write")
@@ -134,7 +133,7 @@ class DeployWorkflowTests(unittest.TestCase):
     def test_untrusted_text_goes_through_env_not_inline(self):
         for job in self.jobs.values():
             for step in job.get("steps", []):
-                self.assertNotIn("inputs.deploy_model_version", step.get("run", ""))
+                self.assertNotIn("${{ inputs.", step.get("run", ""))
 
 
 if __name__ == "__main__":

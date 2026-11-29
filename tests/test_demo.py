@@ -127,8 +127,10 @@ class TrafficTests(unittest.TestCase):
         self.assertEqual(inputs["demo_stays"]["default"], "300")
         text = (ROOT / ".github" / "workflows" / "4-demo-and-monitor.yml").read_text(encoding="utf-8")
         self.assertIn("MODE: ${{ inputs.step == 'demo-ward' && 'ward' || 'traffic' }}", text)    # one place decides ward or traffic
-        for name, source in (("STAYS", "demo_stays"), ("SEED", "demo_seed"), ("BEDS", "demo_beds")):
-            self.assertIn(f"{name}: ${{{{ inputs.{source} }}}}", text)
+        self.assertIn("STAYS: ${{ inputs.demo_stays }}", text)
+        for name, fixed in (("SEED", "DEMO_SEED"), ("BEDS", "DEMO_BEDS")):   # not on the form: fixed at the top of the workflow
+            self.assertIn(f"{name}: ${{{{ env.{fixed} }}}}", text)
+            self.assertNotIn(f"inputs.{fixed.lower()}", text)
         script = (ROOT / "scripts" / "aws_deploy.sh").read_text(encoding="utf-8")
         self.assertIn('--mode "${MODE:-ward}"', script)
 

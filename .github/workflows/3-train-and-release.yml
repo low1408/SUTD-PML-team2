@@ -45,23 +45,8 @@ on:
       run_id:
         description: "[release, reject, stop-run] pipeline RUN ID, the long id from `status` (empty is fine when exactly one run is waiting)"
         default: ""
-      release_serve:
-        description: "[release] After the publish, serve the model on Lambda and smoke-test it"
-        type: boolean
-        default: true
-      reject_reason:
-        description: "[reject] Why (kept with the rejection)"
-        default: ""
       collect_dry_run:
         description: "[collect-results] List what would be collected and stop (no branch, no pull request)"
-        type: boolean
-        default: false
-      collect_monitoring:
-        description: "[collect-results] Also take the newest drift report's metrics (run workflow 4 first)"
-        type: boolean
-        default: true
-      collect_failure_examples:
-        description: "[collect-results] Also take fig_failure_examples.png (it shows individual stays; only if the team agreed)"
         type: boolean
         default: false
 
@@ -97,7 +82,6 @@ jobs:
           STEP: ${{ inputs.step }}
           VERSION: ${{ inputs.release_model_version }}
           RUN_ID: ${{ inputs.run_id }}
-          SERVE: ${{ inputs.release_serve }}
         run: |
           {
             python scripts/render_stages.py model "$STEP" --title "Model · $STEP · $ENVIRONMENT"
@@ -109,7 +93,7 @@ jobs:
                 echo "| Environment | \`$ENVIRONMENT\` |"
                 [ "$STEP" != release ] || echo "| Model version to promote | ${VERSION:+\`$VERSION\`}${VERSION:-**empty: this will stop at the first job**} |"
                 echo "| Pipeline run id | ${RUN_ID:+\`$RUN_ID\`}${RUN_ID:-empty (fine when exactly one run is waiting)} |"
-                [ "$STEP" != release ] || echo "| Serve after the publish | $SERVE |" ;;
+                [ "$STEP" != release ] || echo "| After the publish | the model is served on Lambda and smoke-tested |" ;;
             esac
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -329,7 +313,7 @@ jobs:
   serve:
     name: "6 · Serve the model"
     needs: publish
-    if: inputs.step == 'release' && inputs.release_serve
+    if: inputs.step == 'release'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: ${{ inputs.environment }}
@@ -390,7 +374,7 @@ jobs:
         env:
           DECISION: reject
           EXECUTION: ${{ needs.check.outputs.run_id }}
-          REASON: ${{ inputs.reject_reason }}
+          REASON: rejected from the Actions form by ${{ github.actor }}
           DECIDED_BY: ${{ github.actor }}
         run: bash scripts/aws_deploy.sh approve-run
 
@@ -472,15 +456,13 @@ jobs:
         env:
           EXECUTION: ${{ inputs.run_id }}
           MODEL_VERSION: ${{ inputs.release_model_version }}
-          INCLUDE_MONITORING: ${{ inputs.collect_monitoring }}
-          INCLUDE_FAILURE: ${{ inputs.collect_failure_examples }}
           DRY_RUN: ${{ inputs.collect_dry_run }}
         run: |
           args=(--stack "sepsis-$ENVIRONMENT" --region "$AWS_REGION")
           [ -z "$EXECUTION" ] || args+=(--execution "$EXECUTION")
           [ -z "$MODEL_VERSION" ] || args+=(--model-version "$MODEL_VERSION")
-          [ "$INCLUDE_MONITORING" = true ] || args+=(--no-monitoring)
-          [ "$INCLUDE_FAILURE" != true ] || args+=(--include-failure-examples)
+          # The newest drift report's metrics are always taken (run workflow 4 first). fig_failure_examples.png shows individual
+          # stays and is never taken from here: the team collects it by hand, once it has agreed to.
           [ "$DRY_RUN" != true ] || args+=(--dry-run)
           python scripts/collect_results.py "${args[@]}"
 

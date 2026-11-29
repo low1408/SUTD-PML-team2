@@ -225,7 +225,7 @@ class WorkflowTests(unittest.TestCase):
         inputs = self.workflow[True]["workflow_dispatch"]["inputs"]
         self.assertIn("collect-results", inputs["step"]["options"])
         self.assertIs(inputs["collect_dry_run"]["default"], False)
-        self.assertIs(inputs["collect_failure_examples"]["default"], False)
+        self.assertNotIn("collect_failure_examples", inputs)     # the failure examples show individual stays: never from the form
 
     def test_it_can_push_and_open_a_pull_request_but_keeps_the_keyless_aws_login(self):
         # Only this job may write; the other jobs of the workflow keep read-only access (workflow level).

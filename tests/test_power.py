@@ -252,7 +252,7 @@ class WorkflowAndScriptTests(unittest.TestCase):
         inputs = workflow[True]["workflow_dispatch"]["inputs"]
         self.assertEqual(inputs["action"]["options"], ["deploy", "scale-up", "scale-to-zero", "status", "verify", "teardown"])
         self.assertEqual(inputs["tools_which"]["options"], ["all", "mlflow", "evidently", "database"])
-        self.assertIn("verify_expect_model", inputs)
+        self.assertEqual(inputs["tools_my_address"]["default"], "")
         self.assertEqual(workflow["permissions"]["id-token"], "write")
         for step in workflow["jobs"]["tools"]["steps"]:
             self.assertNotIn("${{ inputs.", step.get("run", ""), step.get("name"))   # inputs reach the script through env only

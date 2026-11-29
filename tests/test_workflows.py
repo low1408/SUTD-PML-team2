@@ -144,6 +144,24 @@ class SharedPiecesTests(unittest.TestCase):
         self.assertEqual(load("4-demo-and-monitor.yml")["concurrency"]["group"], "aws-ops-${{ inputs.environment }}-lock")
 
 
+class SmallFormsTests(unittest.TestCase):
+    def test_no_form_has_more_than_seven_fields(self):
+        for name in FORMS:
+            inputs = load(name)["on"]["workflow_dispatch"]["inputs"]
+            self.assertLessEqual(len(inputs), 7, f"{name}: {list(inputs)}")
+
+    def test_every_field_is_used_by_the_workflow(self):
+        for name in FORMS:
+            text = (WORKFLOWS / name).read_text(encoding="utf-8")
+            for field in load(name)["on"]["workflow_dispatch"]["inputs"]:
+                self.assertIn(f"inputs.{field}", text, f"{name}: {field} is on the form but nothing reads it")
+
+    def test_teardown_removes_nothing_without_the_typed_stack_name(self):
+        text = (WORKFLOWS / "2-env-lifecycle.yml").read_text(encoding="utf-8")
+        self.assertIn('"") scope="plan only"', text)
+        self.assertNotIn("teardown_scope", text)
+
+
 class ImageReuseTests(unittest.TestCase):
     def test_every_form_that_uses_images_switches_the_reuse_on_once_at_the_top(self):
         for name in FORMS:
@@ -196,7 +214,7 @@ class ReleaseSafetyTests(unittest.TestCase):
         self.assertIn("looks like a model version", text)
 
     def test_serving_after_a_release_cannot_start_a_training_and_a_rejection_is_its_own_step(self):
-        self.assertEqual(self.jobs["serve"]["if"], "inputs.step == 'release' && inputs.release_serve")
+        self.assertEqual(self.jobs["serve"]["if"], "inputs.step == 'release'")
         self.assertEqual(next(s for s in self.jobs["reject"]["steps"] if "env" in s and "DECISION" in s["env"])["env"]["DECISION"], "reject")
         self.assertIn("RUN ID", next(s for s in self.jobs["stop"]["steps"] if s.get("name") == "Check that a run id was given")["run"])
 

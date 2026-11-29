@@ -11,7 +11,7 @@ Two rules:
 | I want to… | Start with… | Changes AWS? |
 |---|---|---|
 | Check a change or understand a failed PR | **1** runs automatically; `ci-ok` is the required check | No |
-| Create or update an environment, or serve a model | **2** · `action = deploy`; use `deploy_dry_run` first if unsure | Yes |
+| Create or update an environment, or serve a model | **2** · `action = deploy`; use `deploy_mode = dry run` first if unsure | Yes |
 | Start a training run, or see where one is | **3** · `step = train` or `status`; a green start does not mean training finished | Yes (train) |
 | Review and release a trained model | **3** · `step = release` | Yes |
 | Switch the tools on or off, check a deployment | **2** · `scale-up`, `scale-to-zero`, `status`, `verify` | verify and status: no |
@@ -101,9 +101,7 @@ with main.
 | Field | Default | Meaning |
 |---|---|---|
 | `environment`, `region` | dev | where |
-| `deploy_mode` | `auto` | `auto` runs only the stages the changes need. `stack and images only` and `full deploy` force a fixed set |
-| `deploy_dry_run` | off | print the plan and run nothing |
-| `deploy_model_version` | empty | which published model to serve (empty = newest approved) |
+| `deploy_mode` | `auto` | `auto` runs only the stages the changes need. `dry run` prints the plan and runs nothing. `stack and images only` and `full deploy` force a fixed set. The newest approved model is served |
 
 The deploy never starts a training run: that is workflow 3, step `train`.
 

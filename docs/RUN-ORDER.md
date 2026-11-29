@@ -17,7 +17,7 @@ time: a first real run takes about 3.5 hours, nearly all of it the training in A
 | 6 | **4** · `step = all` | nothing | Traffic through the API, Evidently reference, 6 minute pause, drift report | the Evidently page shows the project |
 | 7 | **3** · `step = collect-results` | `collect_dry_run` first, then unticked | Opens a pull request with the aggregate results | the pull request exists; review the figures |
 | 8 | **2** · `action = scale-to-zero` | nothing | Stops the tools: only storage bills | the summary says the tools are off |
-| 9 | **2** · `action = teardown` | `teardown_scope = plan only`, then `everything` with `teardown_confirm = sepsis-dev` | Removes the environment when the project is over | the summary says it was removed |
+| 9 | **2** · `action = teardown` | an empty `teardown_confirm` first (lists what would go), then `sepsis-dev everything` | Removes the environment when the project is over | the summary says it was removed |
 
 Look at any time with **3** · `step = status` (training and approvals) and **2** · `action = status` (what runs and what it costs). Neither
 waits in the queue behind a running change.
@@ -38,7 +38,7 @@ waits in the queue behind a running change.
 - **Two runs waiting at once** (an old run was never answered): the release check stops and lists them. Name the one you reviewed in
   `run_id`. End an old one with workflow 3 · `stop-run` and its run id (the plain stop used to end only the newest).
 - **Do not run `deploy` or `scale-to-zero` while a training step is running.** A stack update restarts MLflow, which the run needs.
-- **Use `deploy_dry_run` first** if you are unsure: it prints the plan and changes nothing.
+- **Use `deploy_mode = dry run` first** if you are unsure: it prints the plan and changes nothing.
 - **MLflow or Evidently address stopped loading:** it changed when a service restarted. `action = status` prints the new one;
   `scale-up` with `tools_my_address` (your address as `x.x.x.x/32`) reopens browser access.
 - **If a Spot step is taken back by AWS,** that step runs once more on on-demand Fargate; a second failure ends the run with the failure e-mail.

@@ -451,7 +451,7 @@ def signed_health(session, region: str, *, retries: int = 3, wait: float = 20, s
     return call
 
 
-def verify(session, stack: str, region: str, *, expect_model: bool = False, tag: str | None = None, call_api: bool = True) -> Result:
+def verify(session, stack: str, region: str, *, expect_model: bool | str = False, tag: str | None = None, call_api: bool = True) -> Result:
     cloudformation = session.client("cloudformation")
     result = Result()
     try:
@@ -460,6 +460,8 @@ def verify(session, stack: str, region: str, *, expect_model: bool = False, tag:
     except Exception as error:  # noqa: BLE001
         result.add("FAIL", f"stack {stack}", f"cannot be read in {region}: {str(error)[:160]}")
         return result
+    if expect_model == "if-served":   # a model is expected exactly when the stack has an API address
+        expect_model = bool(outputs.get("ApiBaseUrl"))
     guarded(result, f"stack {stack}", lambda: check_stack(result, cloudformation, stack, items))
     check_outputs(result, outputs, expect_model)
     check_buckets(result, session.client("s3"), items)
@@ -493,13 +495,15 @@ def main(argv=None) -> int:
     parser.add_argument("--stack", required=True)
     parser.add_argument("--region", required=True)
     parser.add_argument("--expect-model", action="store_true", help="Also require the scoring function and a healthy /health call")
+    parser.add_argument("--expect-model-if-served", action="store_true",
+                        help="Require the scoring function and /health when the stack has an API address (a model is served), else do not")
     parser.add_argument("--tag", default=None, help="Image tag that must be present in every repository (the git commit)")
     parser.add_argument("--no-api-call", action="store_true", help="Do not call /health")
     args = parser.parse_args(argv)
     import boto3
 
     session = boto3.Session(region_name=args.region)
-    result = verify(session, args.stack, args.region, expect_model=args.expect_model, tag=args.tag, call_api=not args.no_api_call)
+    result = verify(session, args.stack, args.region, expect_model="if-served" if args.expect_model_if_served else args.expect_model, tag=args.tag, call_api=not args.no_api_call)
     print(result.table())
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:

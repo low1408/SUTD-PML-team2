@@ -31,14 +31,14 @@ Click a job to see its steps; the diagrams are in the **Summary** tab of the run
 | `action` | What it does | Fields it uses |
 |---|---|---|
 | `status` (default) | Shows what runs, the MLflow and Evidently addresses, and what bills | none |
-| `deploy` | Plans from what changed, builds the images, updates the stack, waits for MLflow and Evidently to be healthy, serves the newest approved model if there is one, smoke-tests and verifies. Three jobs: Plan, Images and stack, Serve and verify. Never starts a training run | `deploy_mode`, `deploy_dry_run`, `deploy_model_version` |
-| `scale-up` | Switches MLflow, Evidently and the database on. Optionally opens their pages to your address | `tools_which`, `tools_my_address`, `tools_open_to_all` |
-| `scale-to-zero` | Switches them off and closes the browser rule. Stops the billing (about $0.10 an hour while on) | `tools_which`, `tools_force_off` |
-| `verify` | Checks every component. A red Lambda line before the first model is served is expected | `verify_expect_model` |
-| `teardown` | `plan only` lists what would go; `stack only` removes the stack and keeps data, keys and images; `everything` removes all | `teardown_scope`, `teardown_confirm` (type `sepsis-dev`) |
+| `deploy` | Plans from what changed, builds the images, updates the stack, waits for MLflow and Evidently to be healthy, serves the newest approved model if there is one, smoke-tests and verifies. Three jobs: Plan, Images and stack, Serve and verify. Never starts a training run | `deploy_mode` |
+| `scale-up` | Switches MLflow, Evidently and the database on. Optionally opens their pages to your address | `tools_which`, `tools_my_address` (`x.x.x.x/32`, or `everyone`) |
+| `scale-to-zero` | Switches them off and closes the browser rule. Stops the billing (about $0.10 an hour while on) | `tools_which` |
+| `verify` | Checks every component. A red Lambda line before the first model is served is expected | none (a served model is checked when the stack has one) |
+| `teardown` | Empty confirm box: lists what would go. `sepsis-dev` (this environment's stack name): removes the stack and keeps data, keys and images. `sepsis-dev everything`: removes all of it. Anything else changes nothing | `teardown_confirm` |
 
 `deploy_mode`: `auto` runs only the stages the changes need; `stack and images only` never serves; `full deploy` also serves and
-fails at once, with what to do, if no approved model is published yet. `deploy_dry_run` prints the plan and changes nothing.
+fails at once, with what to do, if no approved model is published yet. `dry run` prints the plan and changes nothing. A deploy serves the newest approved model; to serve an older one, publish it with workflow 3 `release`.
 With an existing stack the images are built before the stack update, so a changed service command never meets an old image.
 
 **Images are reused when nothing in them changed.** Images are tagged by commit and the registries are immutable, so a new commit used to mean three new images, even when only a workflow or a doc changed. Now every command that uses images first runs `scripts/aws_image_tag.py`: it finds the newest commit that has all the images and compares it with this commit. If none of the files that go into an image changed (`image_inputs` in `ci/change_rules.json`: the Dockerfile, `.dockerignore`, `pyproject.toml`, `requirements`, `README.md`, `src/sepsis_warning`), the deploy uses those images and builds nothing; otherwise it builds its own as before. The job log says which, in a line starting "Images:". It needs the full git history, so the AWS jobs check out with `fetch-depth: 0`; if the history or the registries cannot be read it builds. Switch it off with `REUSE_IMAGES` unset (local runs do not reuse).
@@ -49,10 +49,10 @@ With an existing stack the images are built before the stack update, so a change
 |---|---|---|
 | `status` (default) | Shows the pipeline runs: table, diagram of the stages, what to do next | none |
 | `train` | Builds the images, copies the real data once, switches MLflow on, starts a run. The job ends when the run has started; the training takes 2 to 3 hours in AWS. Spot is used for tune and train, with one on-demand attempt if a Spot step fails | `train_force_prepare` |
-| `release` | After you reviewed the model in MLflow: **check** which run is meant, **promote** the version, **approve** the run, **wait** for the one frozen evaluation and the publish, **serve** the model | `release_model_version`, `run_id`, `release_serve` |
-| `reject` | Says no to the model a run is waiting with | `run_id`, `reject_reason` |
+| `release` | After you reviewed the model in MLflow: **check** which run is meant, **promote** the version, **approve** the run, **wait** for the one frozen evaluation and the publish, **serve** the model | `release_model_version`, `run_id` |
+| `reject` | Says no to the model a run is waiting with | `run_id` (the reason recorded is who rejected it) |
 | `stop-run` | Ends a run on purpose (for example an old one that still waits) | `run_id` (required) |
-| `collect-results` | Copies the aggregate results from S3 into the repository as a pull request. Once, at the very end | `collect_dry_run`, `collect_monitoring`, `collect_failure_examples`, `run_id`, `release_model_version` |
+| `collect-results` | Copies the aggregate results from S3 into the repository as a pull request. Once, at the very end | `collect_dry_run`, `run_id`, `release_model_version` (it always takes the newest drift metrics and never the failure-example figure) |
 
 **Two fields look alike in `release`.** The **model version** is a short number such as `2` (the MLflow model page, the approval
 e-mail). The pipeline **run id** is a long id such as `9ded0b85-79a4-…` (workflow 3, step `status`, lists them; the model's MLflow
@@ -70,14 +70,16 @@ principals. The GitHub user who started the run is recorded as the reviewer and 
 
 | `step` | What it does | Fields it uses |
 |---|---|---|
-| `all` (default) | Traffic through the API, then the Evidently reference, then a 6 minute pause for the prediction log (Firehose buffers up to 5 minutes), then the drift report | `demo_split`, `demo_stays`, `demo_seed`, `monitor_days` |
-| `demo-traffic` | Many different stays through `/score`, no page. Fills the prediction log | `demo_split`, `demo_stays`, `demo_seed` |
-| `demo-ward` | A ward replay page for a few stays, kept in the private bucket (never in the repository or a workflow artifact) | `demo_split`, `demo_beds`, `demo_seed` |
+| `all` (default) | Traffic through the API, then the Evidently reference, then a 6 minute pause for the prediction log (Firehose buffers up to 5 minutes), then the drift report | `demo_split`, `demo_stays` |
+| `demo-traffic` | Many different stays through `/score`, no page. Fills the prediction log | `demo_split`, `demo_stays` |
+| `demo-ward` | A ward replay page for a few stays, kept in the private bucket (never in the repository or a workflow artifact) | `demo_split` |
 | `monitor-reference` | The Evidently reference of the served model, once per model. Stops at once, saying so, if the pipeline has not prepared the data yet | none |
-| `monitor-report` | Compares the last days of the prediction log with the reference. Below 200 rows it publishes no drift metrics | `monitor_days` |
-| `performance` | A bounded Locust load test (up to 10 users, 120 seconds) with temporary Hospital B payloads | `perf_*` |
+| `monitor-report` | Compares the last days of the prediction log with the reference. Below 200 rows it publishes no drift metrics | none (1 day of log) |
+| `performance` | A bounded Locust load test (up to 10 users, 120 seconds) with temporary Hospital B payloads | none (5 users, 60 seconds, 500 records) |
 
 `demo_split = external_test` is hospital B and needs the frozen evaluation that a release has done.
+
+**Why the forms are small.** Each form has at most seven fields. Settings that were almost never changed (demo seed and beds, the drift window, the load-test numbers) are fixed in the `env` block at the top of workflow 4; change them there in a pull request when you really need to.
 
 ## Setting it up on GitHub
 

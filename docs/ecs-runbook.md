@@ -44,7 +44,7 @@ SageMaker MLflow App again), `EnableEvidently`.
 | 3 | Review | open the MLflow URL and `s3://<bucket>/reports/<run>/` | metrics table, PR curves, figures |
 | 4 | Promote | **3** · `step = release` (its first stage checks the model version and the run id, then promotes) | Runs as the approver role; the GitHub user is recorded as reviewer |
 | 5 | Approve | the same **3** · `release` run: approve, then wait for the publish | Then the one frozen evaluation and the publish run |
-| 6 | Serve | the last stage of **3** · `release` (or **2** · `deploy`, which serves a newer approved model by itself) | Canary on Lambda. It deploys the newest model the pipeline published to S3 (`deploy_model_version` picks another); a real-data model without a recorded approval and frozen evaluation is refused |
+| 6 | Serve | the last stage of **3** · `release` (or **2** · `deploy`, which serves a newer approved model by itself) | Canary on Lambda. It deploys the newest model the pipeline published to S3 (workflow 3 `release` publishes an older version); a real-data model without a recorded approval and frozen evaluation is refused |
 | 7 | Predict | **4** · `step = demo-traffic` (or `all`) | Sends stays through the live endpoint; a ward page (`demo-ward`) goes to the private bucket |
 | 8 | Monitor | **4** · `step = all` (or `monitor-reference` once, then `monitor-report`) | Reference from hospital A validation; report from the prediction log |
 | 9 | Stop | **2** · `action = scale-to-zero` | Closes browser access, stops the services and the database |

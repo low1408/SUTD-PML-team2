@@ -29,44 +29,20 @@ on:
         options: [deploy, scale-up, scale-to-zero, status, verify, teardown]
         default: status
       deploy_mode:
-        description: "[deploy] auto = only the stages the changes need. stack and images only = no serving. full deploy = also serve the newest approved model."
+        description: "[deploy] auto = only the stages the changes need. dry run = print the plan, change nothing. stack and images only = no serving. full deploy = also serve the newest approved model."
         type: choice
-        options: [auto, stack and images only, full deploy]
+        options: [auto, dry run, stack and images only, full deploy]
         default: auto
-      deploy_dry_run:
-        description: "[deploy] Print the plan and change nothing"
-        type: boolean
-        default: false
-      deploy_model_version:
-        description: "[deploy] Serve this published model version (digits; empty = the newest approved)"
-        default: ""
       tools_which:
         description: "[scale-up, scale-to-zero] Which tools (starting MLflow also starts its database)"
         type: choice
         options: [all, mlflow, evidently, database]
         default: all
       tools_my_address:
-        description: "[scale-up] Your address as x.x.x.x/32 to open the MLflow and Evidently pages in your browser (empty = keep them closed)"
+        description: "[scale-up] Your address as x.x.x.x/32 to open the MLflow and Evidently pages in your browser. Type everyone to open them to the whole internet (a short demo only: the tools have no login). Empty = keep them closed."
         default: ""
-      tools_open_to_all:
-        description: "[scale-up] Open the pages to everyone (0.0.0.0/0). The tools have no login: only for a short demo"
-        type: boolean
-        default: false
-      tools_force_off:
-        description: "[scale-to-zero] Switch off even while a training step is running (it will fail)"
-        type: boolean
-        default: false
-      verify_expect_model:
-        description: "[verify] Also require the scoring function and a signed health call (needs a served model)"
-        type: boolean
-        default: false
-      teardown_scope:
-        description: "[teardown] plan only = list what would go. stack only = remove the stack, keep data, keys and images. everything = remove all."
-        type: choice
-        options: [plan only, stack only, everything]
-        default: plan only
       teardown_confirm:
-        description: "[teardown] To remove anything type the stack name: sepsis-dev, sepsis-staging or sepsis-prod"
+        description: "[teardown] Empty = only list what would go. sepsis-dev (the stack name of this environment) = remove the stack, keep data, keys and images. sepsis-dev everything = remove all of it."
         default: ""
 
 permissions:
@@ -100,15 +76,14 @@ jobs:
         env:
           ACTION: ${{ inputs.action }}
           MODE: ${{ inputs.deploy_mode }}
-          DRY: ${{ inputs.deploy_dry_run }}
-          SCOPE: ${{ inputs.teardown_scope }}
+          CONFIRM: ${{ inputs.teardown_confirm }}
         run: |
           {
             python scripts/render_stages.py env "$ACTION" --title "Environment · $ACTION · $ENVIRONMENT"
             echo
             case "$ACTION" in
-              deploy) echo "Mode **$MODE**$([ "$DRY" = true ] && echo ', **dry run**: nothing is changed')." ;;
-              teardown) echo "Scope **$SCOPE**." ;;
+              deploy) echo "Mode **$MODE**$([ "$MODE" = "dry run" ] && echo ': nothing is changed')." ;;
+              teardown) echo "$([ -z "$CONFIRM" ] && echo 'Plan only: nothing is removed.' || echo "Confirmation typed: **$CONFIRM**.")" ;;
             esac
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -162,9 +137,9 @@ jobs:
         id: plan
         timeout-minutes: 5
         env:
-          MODE: ${{ inputs.deploy_mode }}
+          MODE: ${{ inputs.deploy_mode == 'dry run' && 'auto' || inputs.deploy_mode }}
           RETRAIN: "no"
-          DRY_RUN: ${{ inputs.deploy_dry_run }}
+          DRY_RUN: ${{ inputs.deploy_mode == 'dry run' }}
         run: bash scripts/aws_deploy.sh plan
 
   deploy-stack:
@@ -198,8 +173,6 @@ jobs:
       - name: Check that a model is ready to deploy (full deploy only)
         if: inputs.deploy_mode == 'full deploy'
         timeout-minutes: 5
-        env:
-          MODEL_VERSION: ${{ inputs.deploy_model_version }}
         run: bash scripts/aws_deploy.sh check-model
 
       # With an existing stack the images are built first, so a template that changes a service's command never meets the old
@@ -226,7 +199,7 @@ jobs:
     name: "Deploy 3 · Serve and verify"
     needs: [deploy-plan, deploy-stack]
     # The stack job is skipped when nothing about the stack changed; this job still runs then (to serve a new model or verify).
-    if: always() && needs.deploy-plan.result == 'success' && needs.deploy-stack.result != 'failure' && needs.deploy-stack.result != 'cancelled' && needs.deploy-plan.outputs.any == 'true' && !inputs.deploy_dry_run
+    if: always() && needs.deploy-plan.result == 'success' && needs.deploy-stack.result != 'failure' && needs.deploy-stack.result != 'cancelled' && needs.deploy-plan.outputs.any == 'true' && inputs.deploy_mode != 'dry run'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: ${{ inputs.environment }}
@@ -258,8 +231,6 @@ jobs:
         if: needs.deploy-plan.outputs.serve == 'true'
         timeout-minutes: 30
         uses: ./.github/actions/serve-model
-        with:
-          model-version: ${{ inputs.deploy_model_version }}
 
       - name: Verify every deployed component
         id: verify
@@ -310,14 +281,11 @@ jobs:
         env:
           ACTION: ${{ inputs.action == 'scale-up' && 'start' || 'stop' }}
           COMPONENT: ${{ inputs.tools_which }}
-          ALLOW_CIDR: ${{ inputs.tools_my_address }}
-          ALLOW_ANYWHERE: ${{ inputs.tools_open_to_all }}
-          FORCE: ${{ inputs.tools_force_off }}
+          ADDRESS: ${{ inputs.tools_my_address }}
         run: |
           args=("$ACTION" --component "$COMPONENT")
-          if [ "$ACTION" = start ] && [ -n "$ALLOW_CIDR" ]; then args+=(--allow-cidr "$ALLOW_CIDR"); fi
-          if [ "$ACTION" = start ] && [ "$ALLOW_ANYWHERE" = true ]; then args+=(--allow-anywhere); fi
-          if [ "$ACTION" = stop ] && [ "$FORCE" = true ]; then args+=(--force); fi
+          if [ "$ACTION" = start ] && [ "$ADDRESS" = everyone ]; then args+=(--allow-cidr 0.0.0.0/0 --allow-anywhere)
+          elif [ "$ACTION" = start ] && [ -n "$ADDRESS" ]; then args+=(--allow-cidr "$ADDRESS"); fi
           bash scripts/aws_deploy.sh power "${args[@]}"
 
   # ---- status and verify
@@ -368,27 +336,33 @@ jobs:
           requirements-file: requirements/ci.txt
 
       - name: Verify the deployment
-        env:
-          EXPECT: ${{ inputs.verify_expect_model && '--expect-model' || '' }}
-        run: bash scripts/aws_deploy.sh verify --tag "" ${EXPECT:+"$EXPECT"}
+        run: bash scripts/aws_deploy.sh verify --tag "" --expect-model-if-served
 
   # ---- teardown
   teardown:
-    name: ${{ inputs.teardown_scope == 'plan only' && 'Teardown (plan only)' || 'Teardown' }}
+    name: ${{ inputs.teardown_confirm == '' && 'Teardown (plan only)' || 'Teardown' }}
     if: inputs.action == 'teardown'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment: ${{ inputs.environment }}
     steps:
+      # What is typed decides the scope: nothing = list only; the stack name = remove the stack; the stack name and the word
+      # everything = remove data, keys and images too. Anything else changes nothing.
       - name: Check the confirmation
+        id: scope
         env:
-          SCOPE: ${{ inputs.teardown_scope }}
           CONFIRM: ${{ inputs.teardown_confirm }}
         run: |
-          if [ "$SCOPE" != "plan only" ] && [ "$CONFIRM" != "sepsis-$ENVIRONMENT" ]; then
-            echo "To run '$SCOPE' on $ENVIRONMENT, type sepsis-$ENVIRONMENT in the confirm box. Nothing was changed." >&2
-            exit 1
-          fi
+          case "$CONFIRM" in
+            "") scope="plan only" ;;
+            "sepsis-$ENVIRONMENT") scope="stack only" ;;
+            "sepsis-$ENVIRONMENT everything") scope="everything" ;;
+            *)
+              echo "'$CONFIRM' is not a confirmation for $ENVIRONMENT. Leave the box empty to list what would go, type sepsis-$ENVIRONMENT to remove the stack, or sepsis-$ENVIRONMENT everything to remove all of it. Nothing was changed." >&2
+              exit 1 ;;
+          esac
+          echo "scope=$scope" >> "$GITHUB_OUTPUT"
+          echo "Teardown scope: **$scope**" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -406,7 +380,7 @@ jobs:
 
       - name: Plan, stack only, or everything
         env:
-          SCOPE: ${{ inputs.teardown_scope }}
+          SCOPE: ${{ steps.scope.outputs.scope }}
         run: |
           case "$SCOPE" in
             "plan only") bash scripts/aws_deploy.sh destroy ;;
@@ -428,7 +402,7 @@ jobs:
       - name: Draw the result and say what to do next
         env:
           ACTION: ${{ inputs.action }}
-          DRY: ${{ inputs.deploy_dry_run }}
+          DRY: ${{ inputs.deploy_mode == 'dry run' }}
           PLAN: ${{ needs.deploy-plan.result }}
           STACK: ${{ needs.deploy-stack.result }}
           SERVE: ${{ needs.deploy-serve.result }}
@@ -459,6 +433,6 @@ jobs:
               scale-to-zero) echo "- The tools are off. Nothing bills except storage. Run **scale-up** to use them again." ;;
               status) echo "- Read the job's summary above for what runs and the addresses." ;;
               verify) echo "- Every component is listed in the job log. A red Lambda line before the first model is served is expected." ;;
-              teardown) echo "- Teardown only removes what its scope says. Run it again with a bigger scope to remove more." ;;
+              teardown) echo "- Teardown only removes what you typed in the confirm box allows. Run it again with the stack name, or the stack name and everything, to remove more." ;;
             esac
           } >> "$GITHUB_STEP_SUMMARY"

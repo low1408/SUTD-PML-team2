@@ -196,6 +196,24 @@ class VerifyTests(unittest.TestCase):
         self.assertEqual(statuses(fargate)["ECR scoring-repo"], "FAIL")
         self.assertEqual(statuses(fargate)["ECR lambda-repo"], "PASS")
 
+    def test_a_model_is_expected_exactly_when_the_stack_has_an_api_address(self):
+        from unittest import mock
+        for outputs, wanted in (({"ApiBaseUrl": "https://x"}, True), ({}, False)):
+            seen = []
+            cloudformation = mock.MagicMock()
+            cloudformation.describe_stacks.return_value = {"Stacks": [{"Outputs": [{"OutputKey": k, "OutputValue": v} for k, v in outputs.items()]}]}
+            session = mock.MagicMock()
+            session.client.return_value = cloudformation
+
+            def stop(_result, _outputs, expect, seen=seen):
+                seen.append(expect)
+                raise RuntimeError("enough")
+            with mock.patch.object(verify, "resources", return_value=[]), mock.patch.object(verify, "guarded"), \
+                    mock.patch.object(verify, "check_outputs", side_effect=stop):
+                with self.assertRaises(RuntimeError):
+                    verify.verify(session, "s", "r", expect_model="if-served")
+            self.assertEqual(seen, [wanted])
+
     def test_missing_outputs_fail(self):
         result = verify.Result()
         verify.check_outputs(result, {"ArtifactBucketName": "b"}, False)

@@ -127,7 +127,7 @@ for the commit and starts the Step Functions pipeline (it does not wait: use wor
 | Approval | An email with a token and the report location. A reviewer who is not the trainer runs `aws_deploy.sh promote <version> "<name>"`, then `aws_deploy.sh approve <token>`. | |
 | Evaluate and publish | The one frozen evaluation of `@production`, then a write-once copy of the model. | `models/vN/` |
 
-Then run workflow 3 with `step = release` (it serves the model) or workflow 2 `deploy`, and workflow 2 with action `verify` and `verify_expect_model` ticked.
+Then run workflow 3 with `step = release` (it serves the model) or workflow 2 `deploy`, and workflow 2 with action `verify` (it checks the scoring function once a model is served).
 Rehearse with `synthetic` first (a few cents of Fargate time); a real PhysioNet run costs more and its search
 takes longer. Start with a small `limit` (for example 2000 stays per hospital) to check the download. The
 approval email needs the `ALERT_EMAIL` subscription to be confirmed. From a shell the same run is
@@ -162,7 +162,7 @@ workflow 2 with action `verify` shows a warning for each quota that is still 0.
 
 ## Checking that everything is deployed
 
-Run workflow 2 with action `verify` (environment, region; tick `verify_expect_model` after a model is served).
+Run workflow 2 with action `verify` (environment, region; it checks the scoring function too once a model is served).
 The deploy also runs it as its last step. From a shell: `bash scripts/aws_deploy.sh verify` (add
 `--expect-model` after a full deploy). It is read-only and prints PASS, WARN or FAIL per component, and writes the
 same table to the run summary:
@@ -185,16 +185,15 @@ WARN means it works but needs a person, for example confirming the alert email. 
 
 ## Tearing it down
 
-From GitHub: Actions → **2. Environment** → Run workflow, `action = teardown`. Choose the environment and region, then `teardown_scope`:
+From GitHub: Actions → **2. Environment** → Run workflow, `action = teardown`. Choose the environment and region, then what you type in `teardown_confirm` decides the scope:
 
-| Scope | What it removes |
+| Typed in `teardown_confirm` | What it removes |
 |---|---|
-| plan only (default) | Nothing. It lists what would be removed. |
-| stack only | The CloudFormation stack. Models, data, keys, images and logs stay. |
-| everything | The stack plus the retained resources: both S3 buckets with every object version (all published models and training outputs), the ECR repositories, the DynamoDB table, the log groups, and the template bucket. The KMS key is scheduled for deletion in 7 days, the shortest AWS allows. This cannot be undone. |
+| empty (default) | Nothing. It lists what would be removed. |
+| `sepsis-dev` (the stack name) | The CloudFormation stack. Models, data, keys, images and logs stay. |
+| `sepsis-dev everything` | The stack plus the retained resources: both S3 buckets with every object version (all published models and training outputs), the ECR repositories, the DynamoDB table, the log groups, and the template bucket. The KMS key is scheduled for deletion in 7 days, the shortest AWS allows. This cannot be undone. |
 
-For anything but "plan only", type the stack name (`sepsis-dev`, `sepsis-staging`, `sepsis-prod`) in the
-confirm box. `staging` and `prod` also wait for their required reviewers. From a shell:
+Any other text changes nothing and the run fails with what to type. Leave the box empty to only list what would go. `staging` and `prod` also wait for their required reviewers. From a shell:
 
 ```bash
 export AWS_REGION=ap-southeast-2 ENVIRONMENT=dev
