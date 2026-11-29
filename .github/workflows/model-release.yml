@@ -1,0 +1,106 @@
+# Human-reviewed model promotion and pipeline approval. The operation selector keeps the two governance gates distinct.
+name: 3 Model · release
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment (staging and prod wait for their reviewers)
+        type: choice
+        options: [dev, staging, prod]
+        default: dev
+      region:
+        description: AWS region of the deployment
+        type: choice
+        options: [environment default, ap-southeast-1, ap-southeast-2]
+        default: environment default
+      operation:
+        description: Promote a registered model or answer a pipeline waiting for approval
+        type: choice
+        options: [promote, answer approval]
+        default: promote
+      model_version:
+        description: Promote only. Version number from the approval email or MLflow UI
+        default: ""
+      require_real_data:
+        description: Promote only. Refuse a version trained on the synthetic fixture
+        type: boolean
+        default: true
+      decision:
+        description: Approval only. Continue the pipeline or reject it
+        type: choice
+        options: [approve, reject]
+        default: approve
+      execution:
+        description: Approval only. Pipeline run id from the email (empty = the only run waiting)
+        default: ""
+      reason:
+        description: Approval only. Why (stored when rejecting)
+        default: ""
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: aws-ops-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Validate model version
+        if: inputs.operation == 'promote'
+        env:
+          VERSION: ${{ inputs.model_version }}
+        run: |
+          case "$VERSION" in ''|*[!0-9]*) echo "model_version must be a whole number" >&2; exit 1 ;; esac
+
+      - uses: ./.github/actions/aws-environment
+        id: target
+        with:
+          environment: ${{ inputs.environment }}
+          region: ${{ inputs.region }}
+          default-region: ${{ vars.AWS_REGION }}
+          account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          requirements-file: requirements/ci.txt
+
+      - name: Build the images for this commit (skipped when they already exist)
+        if: inputs.operation == 'promote'
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          AWS_REGION: ${{ steps.target.outputs.region }}
+          TAG: ${{ github.sha }}
+        run: bash scripts/aws_deploy.sh images
+
+      - name: Promote as a task under the approver role
+        if: inputs.operation == 'promote'
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          CONFIRM_PROD: ${{ inputs.environment == 'prod' && 'yes' || '' }}
+          AWS_REGION: ${{ steps.target.outputs.region }}
+          TAG: ${{ github.sha }}
+          MODEL_VERSION: ${{ inputs.model_version }}
+          REQUIRE_REAL_DATA: ${{ inputs.require_real_data }}
+          REVIEWED_BY: ${{ github.actor }}
+        run: bash scripts/aws_deploy.sh promote-task
+
+      - name: Answer the pipeline approval
+        if: inputs.operation == 'answer approval'
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          CONFIRM_PROD: ${{ inputs.environment == 'prod' && 'yes' || '' }}
+          AWS_REGION: ${{ steps.target.outputs.region }}
+          DECISION: ${{ inputs.decision }}
+          EXECUTION: ${{ inputs.execution }}
+          REASON: ${{ inputs.reason }}
+          DECIDED_BY: ${{ github.actor }}
+        run: bash scripts/aws_deploy.sh approve-run
