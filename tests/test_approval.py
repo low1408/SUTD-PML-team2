@@ -15,15 +15,20 @@ import aws_run_task as run_task  # noqa: E402
 
 
 class FakeStepFunctions:
-    def __init__(self, waiting=("run-1",)):
+    def __init__(self, waiting=("run-1",), latest=None):
+        self.latest = latest        # the newest execution, when nothing waits: {"name", "executionArn", "status"}
         self.waiting = list(waiting)
         self.sent = []
 
-    def list_executions(self, stateMachineArn, statusFilter):
+    def list_executions(self, stateMachineArn, statusFilter=None, maxResults=None):
+        if statusFilter is None:      # the newest run, whatever it is doing
+            return {"executions": [self.latest]} if self.latest else {"executions": []}
         return {"executions": [{"name": n, "executionArn": f"arn:exec:{n}"} for n in self.waiting + ["run-busy"]]}
 
     def get_execution_history(self, executionArn, reverseOrder, maxResults):
         name = executionArn.rsplit(":", 1)[-1]
+        if name == "run-tuning":     # entered the Tune step, nothing waiting
+            return {"events": [{"type": "TaskStateEntered", "stateEnteredEventDetails": {"name": "Tune"}}]}
         if name == "run-busy":      # still training: nothing is waiting
             return {"events": [{"type": "TaskStateEntered"}]}
         params = {"TopicArn": "t", "MessageAttributes": {"token": {"DataType": "String", "StringValue": f"token-{name}"}}}
@@ -59,6 +64,16 @@ class ApprovalTests(unittest.TestCase):
             approval.decide(sfn, "arn:sm", "approve", "alice", name="nope")
         approval.decide(sfn, "arn:sm", "approve", "alice", name="run-2")
         self.assertEqual(sfn.sent[0][1], "token-run-2")
+
+    def test_nothing_waiting_says_what_the_latest_run_is_doing(self):
+        running = {"name": "run-tuning", "executionArn": "arn:exec:run-tuning", "status": "RUNNING"}
+        with self.assertRaisesRegex(ValueError, r"latest run run-tuning is RUNNING in step Tune.*WaitForApproval"):
+            approval.decide(FakeStepFunctions(waiting=(), latest=running), "arn:sm", "approve", "alice")
+        done = {"name": "run-old", "executionArn": "arn:exec:run-old", "status": "SUCCEEDED"}
+        with self.assertRaisesRegex(ValueError, "latest run run-old is SUCCEEDED"):
+            approval.decide(FakeStepFunctions(waiting=(), latest=done), "arn:sm", "approve", "alice")
+        with self.assertRaisesRegex(ValueError, "no run exists yet"):
+            approval.decide(FakeStepFunctions(waiting=()), "arn:sm", "approve", "alice")
 
     def test_nothing_waiting_or_no_name_or_a_bad_decision_is_refused_and_nothing_is_sent(self):
         sfn = FakeStepFunctions(waiting=())

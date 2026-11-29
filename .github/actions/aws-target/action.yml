@@ -44,3 +44,13 @@ runs:
       with:
         role-to-assume: ${{ steps.resolve.outputs.role }}
         aws-region: ${{ steps.resolve.outputs.region }}
+    # The credentials action also exports AWS_REGION and AWS_DEFAULT_REGION to every later step, so workflows do not
+    # pass the region again.
+    - name: Summarize target
+      shell: bash
+      env:
+        WORKFLOW: ${{ github.workflow }}
+        ENVIRONMENT: ${{ inputs.environment }}
+        REGION: ${{ steps.resolve.outputs.region }}
+      run: |
+        echo "$WORKFLOW: '$ENVIRONMENT' in $REGION" >> "$GITHUB_STEP_SUMMARY"

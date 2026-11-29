@@ -69,6 +69,13 @@ class VerifyTests(unittest.TestCase):
             verify.check_function(result, Namespace(), [], {}, expect)
             self.assertEqual(statuses(result)["Lambda scoring function"], wanted)
 
+    def test_a_missing_function_after_expect_model_says_what_to_do(self):
+        result = verify.Result()
+        verify.check_function(result, Namespace(), [], {}, True)
+        detail = " ".join(str(line) for line in result.rows if "Lambda scoring function" in str(line))
+        self.assertIn("no model has been served", detail)
+        self.assertIn("full deploy", detail)
+
     def test_the_function_url_is_read_from_the_live_alias(self):
         """AWS answers ResourceNotFoundException for the unqualified function: the URL belongs to the alias (first full deploy)."""
         items = [{"type": "AWS::Lambda::Function", "logical": "ScoringFunction", "physical": "sepsis-dev-scoring"}]

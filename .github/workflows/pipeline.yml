@@ -56,6 +56,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 360
     environment: ${{ inputs.environment }}
+    env:
+      ENVIRONMENT: ${{ inputs.environment }}
+      TAG: ${{ github.sha }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -71,33 +74,19 @@ jobs:
           role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           requirements-file: requirements/ci.txt
 
-      - name: Summarize target
-        env:
-          ENVIRONMENT: ${{ inputs.environment }}
-          AWS_REGION: ${{ steps.target.outputs.region }}
-        run: echo "Pipeline run for '$ENVIRONMENT' in $AWS_REGION" >> "$GITHUB_STEP_SUMMARY"
-
       - name: Build the images for this commit (skipped when they already exist)
         if: inputs.action == 'start'
-        env:
-          ENVIRONMENT: ${{ inputs.environment }}
-          AWS_REGION: ${{ steps.target.outputs.region }}
-          TAG: ${{ github.sha }}
-        run: bash scripts/aws_deploy.sh images
+        uses: ./.github/actions/build-images
+        with:
+          environment: ${{ inputs.environment }}
 
       - name: Copy the PhysioNet data into our bucket (S3 to S3, no web download)
         if: inputs.action == 'start' && inputs.data_source == 'physionet' && inputs.prepare
-        env:
-          ENVIRONMENT: ${{ inputs.environment }}
-          AWS_REGION: ${{ steps.target.outputs.region }}
         run: bash scripts/aws_deploy.sh fetch-data
 
       - name: Start the pipeline
         if: inputs.action == 'start'
         env:
-          ENVIRONMENT: ${{ inputs.environment }}
-          AWS_REGION: ${{ steps.target.outputs.region }}
-          TAG: ${{ github.sha }}
           DATA_SOURCE: ${{ inputs.data_source }}
           PREPARE: ${{ inputs.prepare }}
           LIMIT: ${{ inputs.limit }}
@@ -118,7 +107,5 @@ jobs:
       - name: Show or stop the pipeline run
         if: inputs.action != 'start'
         env:
-          ENVIRONMENT: ${{ inputs.environment }}
-          AWS_REGION: ${{ steps.target.outputs.region }}
           ACTION: ${{ inputs.action }}
         run: python scripts/aws_pipeline_status.py "$ACTION" --stack "sepsis-$ENVIRONMENT" --region "$AWS_REGION" | tee -a "$GITHUB_STEP_SUMMARY"

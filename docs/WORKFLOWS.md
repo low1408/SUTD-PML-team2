@@ -29,7 +29,7 @@ different regions.
 
 | `mode` | `retrain` | `dry_run` | Result |
 |---|---|---|---|
-| `auto` | `auto` | off | The plan compares this commit with what each stage last did and runs only what is needed: **stack** (images, stack update, wait until MLflow and Evidently are healthy), **retrain** (start a real-data run), **serve** (publish the approved model, update Lambda, smoke test). Then verify and the state record |
+| `auto` | `auto` | off | The plan compares this commit with what each stage last did and runs only what is needed: **stack** (images first when the stack already exists, so a changed service command never meets an old image; then the stack update; then wait until MLflow and Evidently are healthy), **retrain** (start a real-data run), **serve** (publish the approved model, update Lambda, smoke test). Then verify and the state record |
 | `auto` | `no` | off | Same, but **never** starts training. Safe default after a model exists |
 | `auto` | `yes` | off | Same, plus a new training run (skipped if one is already running or the stack does not exist) |
 | any | any | **on** | Prints the plan table in the run summary and executes nothing |
@@ -92,7 +92,7 @@ stopped tasks. A run that finishes green records its state in S3.
 | | `allow_anywhere` | Needed to allow `0.0.0.0/0`. The tools have no login: short demos only |
 | | `action = stop` | Closes browser access, stops the services and the database. Only storage is left |
 | | `force` | Stop only: also while a pipeline step runs (otherwise refused) |
-| **monitor** | `action = reference` | Once per model: builds the Evidently reference (hospital A validation) for the serving bundle |
+| **monitor** | `action = reference` | Once per model: builds the Evidently reference (hospital A validation) for the serving bundle. Needs the prepared data (`combined.parquet`, `splits.csv`) in S3: it stops at once, saying so, if the pipeline has not finished its prepare step |
 | | `action = report` | Compares the last `days` of the prediction log with the reference. Writes `report.html` and `metrics.json` to `reports/monitoring/<time>/`, updates the Evidently UI, publishes CloudWatch metrics. Below 200 rows it publishes no drift metrics |
 | **performance** | `sample_limit` | Downloads this many public records per hospital; up to 50 anonymized Hospital B stays are used for requests |
 | | `users`, `spawn_rate`, `duration` | Locust load; capped at 10 users, 2 new users/s and 120 seconds. Requests are signed with the workflow's OIDC role |

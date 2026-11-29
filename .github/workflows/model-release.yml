@@ -51,6 +51,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: ${{ inputs.environment }}
+    env:
+      ENVIRONMENT: ${{ inputs.environment }}
+      CONFIRM_PROD: ${{ inputs.environment == 'prod' && 'yes' || '' }}
+      TAG: ${{ github.sha }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -75,19 +79,13 @@ jobs:
 
       - name: Build the images for this commit (skipped when they already exist)
         if: inputs.operation == 'promote'
-        env:
-          ENVIRONMENT: ${{ inputs.environment }}
-          AWS_REGION: ${{ steps.target.outputs.region }}
-          TAG: ${{ github.sha }}
-        run: bash scripts/aws_deploy.sh images
+        uses: ./.github/actions/build-images
+        with:
+          environment: ${{ inputs.environment }}
 
       - name: Promote as a task under the approver role
         if: inputs.operation == 'promote'
         env:
-          ENVIRONMENT: ${{ inputs.environment }}
-          CONFIRM_PROD: ${{ inputs.environment == 'prod' && 'yes' || '' }}
-          AWS_REGION: ${{ steps.target.outputs.region }}
-          TAG: ${{ github.sha }}
           MODEL_VERSION: ${{ inputs.model_version }}
           REQUIRE_REAL_DATA: ${{ inputs.require_real_data }}
           REVIEWED_BY: ${{ github.actor }}
@@ -96,9 +94,6 @@ jobs:
       - name: Answer the pipeline approval
         if: inputs.operation == 'answer approval'
         env:
-          ENVIRONMENT: ${{ inputs.environment }}
-          CONFIRM_PROD: ${{ inputs.environment == 'prod' && 'yes' || '' }}
-          AWS_REGION: ${{ steps.target.outputs.region }}
           DECISION: ${{ inputs.decision }}
           EXECUTION: ${{ inputs.execution }}
           REASON: ${{ inputs.reason }}
