@@ -338,7 +338,8 @@ cmd_images() {
   local registry; registry="$(account).dkr.ecr.$AWS_REGION.amazonaws.com"
   aws ecr get-login-password | docker login --username AWS --password-stdin "$registry" >/dev/null
   # BUILDKIT_INLINE_CACHE stores the cache metadata in the pushed image, which the next build pulls and reuses.
-  build=(docker build --provenance=false --platform "$PLATFORM" --build-arg "BASE_IMAGE=${BASE_IMAGE:-python:3.12-slim}" --build-arg BUILDKIT_INLINE_CACHE=1)
+  build=(docker build --provenance=false --platform "$PLATFORM" --build-arg BUILDKIT_INLINE_CACHE=1)
+  [ -z "${BASE_IMAGE:-}" ] || build+=(--build-arg "BASE_IMAGE=$BASE_IMAGE")   # else the Dockerfile default (pinned by digest)
   [ -n "${EXTRA_CA_CERT:-}" ] && build+=(--secret "id=extra_ca,src=$EXTRA_CA_CERT")
   local pair target repo kinds=() repos=() i
   for pair in "lambda:LambdaRepositoryUri" "training:TrainingRepositoryUri" "tools:ToolsRepositoryUri" "scoring:EcrRepositoryUri"; do

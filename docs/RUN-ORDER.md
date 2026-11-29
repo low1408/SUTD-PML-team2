@@ -50,7 +50,7 @@ URLs; they change every time a service restarts.
 | Lambda scoring | per request | nothing to do |
 | Storage, keys, images, logs | always, a few dollars a month | `teardown` removes the stack when the project is over |
 
-A Spot step that AWS reclaims has no automatic retry: start **pipeline** again with `prepare` unticked (the prepared data is reused).
+If AWS takes back a Spot step, or the step fails for any reason, the pipeline runs that step once more on on-demand Fargate (Tune and Train only); a second failure ends the run with the failure email. A real bug therefore runs twice. Start **pipeline** again with `prepare` unticked to reuse the prepared data.
 Set `EcsUseSpot` to `false` in the parameter file for on-demand only.
 
 More detail: `docs/ecs-runbook.md` (components, costs, failure scenarios), `docs/cicd.md` (what runs automatically),

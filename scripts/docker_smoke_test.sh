@@ -6,12 +6,11 @@
 # Checks: runs as a non-root user; no data or model files inside the image;
 # /health answers; /score returns valid probabilities for a synthetic stay;
 # invalid input gets 422. Needs Docker, curl and python3 on the host.
-# BASE_IMAGE=mirror.gcr.io/library/python:3.12-slim uses a mirror if Docker Hub rate-limits.
+# BASE_IMAGE=mirror.gcr.io/library/python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 uses a mirror if Docker Hub rate-limits.
 # EXTRA_CA_CERT=/path/ca.crt trusts a TLS-inspecting proxy during pip installs only.
 set -euo pipefail
 
 IMAGE="${1:-sepsis-warning:smoke}"
-BASE_IMAGE="${BASE_IMAGE:-python:3.12-slim}"
 PORT="${SMOKE_PORT:-18000}"
 WORK="$(mktemp -d)"
 NAME="sepsis-smoke-$$"
@@ -24,7 +23,8 @@ trap cleanup EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
 echo "1/6 Build $IMAGE"
-build_args=(--build-arg "BASE_IMAGE=$BASE_IMAGE")
+build_args=()
+[ -n "${BASE_IMAGE:-}" ] && build_args+=(--build-arg "BASE_IMAGE=$BASE_IMAGE")   # else the Dockerfile default (pinned by digest)
 # Optional proxy CA (build secret, not stored in the image).
 [ -n "${EXTRA_CA_CERT:-}" ] && build_args+=(--secret "id=extra_ca,src=$EXTRA_CA_CERT")
 docker build --quiet "${build_args[@]}" -t "$IMAGE" . >/dev/null

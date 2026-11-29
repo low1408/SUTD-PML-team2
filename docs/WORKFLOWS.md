@@ -1,6 +1,6 @@
 # Workflows: what each option does
 
-Ten workflows, one page. The display-name prefixes group them by lifecycle. **Automatic** ones start by themselves; every other workflow is started by hand
+Eleven workflows, one page. The display-name prefixes group them by lifecycle. **Automatic** ones start by themselves; every other workflow is started by hand
 (**Actions → the workflow → Run workflow**), and the automatic ones also have a Run workflow button. For the click order see
 [RUN-ORDER.md](RUN-ORDER.md); for what CI runs see [cicd.md](cicd.md).
 
@@ -17,6 +17,7 @@ different regions.
 | **1 CI** | **tests** | pull request, push to main, weekly; also by hand | no (image prebuild uses AWS on main) | no (image prebuild writes images only) | Lint, test, scan; prebuild images when needed |
 | **2 Env** | **deploy** | by hand | yes | **yes** | Create or update the stack, serve a model, start training |
 | **2 Env** | **power** | by hand | yes | verifies, starts or stops services | Check the deployment, see costs, start or stop billable tools |
+| **2 Env** | **drift** | weekly (Sundays); also by hand | yes (read-only) | no | Find resources changed by hand: CloudFormation drift detection on the stack and its nested stacks |
 | **2 Env** | **teardown** | by hand | yes | **deletes** | Plan or perform a removal |
 | **3 Model** | **pipeline** | by hand | yes | starts, stops a training run | Train on real data; check or stop a run |
 | **3 Model** | **model-release** | by hand | yes | model alias and pipeline decision | Promote a version, then approve or reject the waiting run |
@@ -24,6 +25,15 @@ different regions.
 | **4 Ops** | **demo** | by hand | yes | writes a page to S3 | Replay stays through the live API |
 | **4 Ops** | **monitor** | by hand | yes | writes reports to S3 | Build the Evidently reference, make the drift report |
 | **4 Ops** | **performance** | by hand | yes | API requests and logs | Bounded Locust load against the deployed API using temporary Hospital B payloads |
+
+### drift
+
+Read-only. Runs CloudFormation drift detection on the root stack and every nested stack and fails when a resource was changed by
+hand (the log lists the resource and the properties that differ). The two changes the **power** workflow makes on purpose, an ECS
+service's desired count and the rule that opens the tool UIs to your address, are shown as notes and do not fail it. It needs
+`cloudformation:DetectStackDrift`, `DescribeStackDriftDetectionStatus`, `DescribeStackResourceDrifts` and `ListStackResources`; the
+default deploy role (an administrator) has them, a scoped role needs them added. GitHub emails the repository owner about a failed
+scheduled run. A stack that does not exist yet ends green with a message.
 
 ## 2. deploy: option → what happens
 

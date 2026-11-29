@@ -102,6 +102,7 @@ class WorkflowOrganizationTests(unittest.TestCase):
         "tests.yml": "1 CI · tests",
         "deploy.yml": "2 Env · deploy",
         "power.yml": "2 Env · power and verify",
+        "drift.yml": "2 Env · drift check",
         "teardown.yml": "2 Env · teardown",
         "pipeline.yml": "3 Model · pipeline",
         "model-release.yml": "3 Model · release",
@@ -154,7 +155,7 @@ class WorkflowOrganizationTests(unittest.TestCase):
 
     def test_every_aws_workflow_uses_the_shared_environment_action(self):
         names = (
-            "collect-results.yml", "demo.yml", "deploy.yml", "model-release.yml", "monitor.yml",
+            "collect-results.yml", "demo.yml", "deploy.yml", "drift.yml", "model-release.yml", "monitor.yml",
             "performance.yml", "pipeline.yml", "power.yml", "teardown.yml",
         )
         for name in names:

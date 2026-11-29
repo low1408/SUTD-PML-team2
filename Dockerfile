@@ -18,9 +18,11 @@
 # loading a Joblib file can run code. --provenance=false keeps a single-platform
 # manifest, which Lambda and SageMaker require.
 
-# Official Python image. If Docker Hub rate-limits pulls, use the same image
-# from a mirror: --build-arg BASE_IMAGE=mirror.gcr.io/library/python:3.12-slim
-ARG BASE_IMAGE=python:3.12-slim
+# Official Python image, pinned by digest (the multi-platform index of python:3.12-slim, so amd64 and arm64 builds both
+# resolve to the same release). To take a newer base: look up the new digest, change it here, and run the tests.
+# If Docker Hub rate-limits pulls, use the same image from a mirror by digest:
+#   --build-arg BASE_IMAGE=mirror.gcr.io/library/python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+ARG BASE_IMAGE=python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 
 FROM ${BASE_IMAGE} AS base
 ENV PYTHONDONTWRITEBYTECODE=1 \

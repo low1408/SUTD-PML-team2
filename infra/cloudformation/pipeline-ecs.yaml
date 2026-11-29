@@ -175,6 +175,16 @@ Resources:
               - ErrorEquals: [States.ALL]
                 ResultPath: $.error
                 Next: NotifyFailure
+            Next: ChooseProviders
+          # Tune and Train start on ${WorkProvider} (Spot by default). If a step fails for any reason, it runs once more on
+          # on-demand Fargate (TuneFailed and TrainFailed below). A task AWS takes back and a real bug look the same to this
+          # state machine, so a real bug costs one more run: at most two, never a loop.
+          ChooseProviders:
+            Type: Pass
+            Result:
+              tune: ${WorkProvider}
+              train: ${WorkProvider}
+            ResultPath: $.provider
             Next: CheckPrepare
           CheckPrepare:
             Type: Choice
@@ -249,12 +259,18 @@ Resources:
           Tune:
             Type: Task
             Resource: arn:aws:states:::ecs:runTask.sync
+            # Transient ECS API errors (throttling, a busy service) are retried on the same provider.
+            Retry:
+              - ErrorEquals: [ECS.AmazonECSException, ECS.ServerException]
+                IntervalSeconds: 20
+                MaxAttempts: 2
+                BackoffRate: 2
             TimeoutSeconds: 10800
             Parameters:
               Cluster: ${ClusterArn}
               TaskDefinition.$: $.taskdef.TaskDefinition.TaskDefinitionArn
               CapacityProviderStrategy:
-                - CapacityProvider: ${WorkProvider}
+                - CapacityProvider.$: $.provider.tune
                   Weight: 1
               NetworkConfiguration:
                 AwsvpcConfiguration:
@@ -290,7 +306,7 @@ Resources:
             Catch:
               - ErrorEquals: [States.ALL]
                 ResultPath: $.error
-                Next: NotifyFailure
+                Next: TuneFailed
             Next: TunedOk
           TunedOk:
             Type: Choice
@@ -304,17 +320,35 @@ Resources:
                   - Not:
                       Variable: $.tuning.Containers[0].ExitCode
                       NumericEquals: 0
-                Next: NotifyFailure
+                Next: TuneFailed
             Default: Train
+          TuneFailed:
+            Type: Choice
+            Choices:
+              - Variable: $.provider.tune
+                StringEquals: FARGATE_SPOT
+                Next: TuneFailedOnDemand
+            Default: NotifyFailure
+          TuneFailedOnDemand:
+            Type: Pass
+            Result: FARGATE
+            ResultPath: $.provider.tune
+            Next: Tune
           Train:
             Type: Task
             Resource: arn:aws:states:::ecs:runTask.sync
+            # Transient ECS API errors (throttling, a busy service) are retried on the same provider.
+            Retry:
+              - ErrorEquals: [ECS.AmazonECSException, ECS.ServerException]
+                IntervalSeconds: 20
+                MaxAttempts: 2
+                BackoffRate: 2
             TimeoutSeconds: 3600
             Parameters:
               Cluster: ${ClusterArn}
               TaskDefinition.$: $.taskdef.TaskDefinition.TaskDefinitionArn
               CapacityProviderStrategy:
-                - CapacityProvider: ${WorkProvider}
+                - CapacityProvider.$: $.provider.train
                   Weight: 1
               NetworkConfiguration:
                 AwsvpcConfiguration:
@@ -354,7 +388,7 @@ Resources:
             Catch:
               - ErrorEquals: [States.ALL]
                 ResultPath: $.error
-                Next: NotifyFailure
+                Next: TrainFailed
             Next: TrainedOk
           TrainedOk:
             Type: Choice
@@ -368,8 +402,20 @@ Resources:
                   - Not:
                       Variable: $.training.Containers[0].ExitCode
                       NumericEquals: 0
-                Next: NotifyFailure
+                Next: TrainFailed
             Default: WaitForApproval
+          TrainFailed:
+            Type: Choice
+            Choices:
+              - Variable: $.provider.train
+                StringEquals: FARGATE_SPOT
+                Next: TrainFailedOnDemand
+            Default: NotifyFailure
+          TrainFailedOnDemand:
+            Type: Pass
+            Result: FARGATE
+            ResultPath: $.provider.train
+            Next: Train
           WaitForApproval:
             Type: Task
             Resource: arn:aws:states:::sns:publish.waitForTaskToken

@@ -1,0 +1,62 @@
+# Weekly check that nothing in AWS was changed by hand: CloudFormation drift detection on the root stack and its nested stacks.
+# Read-only. A failed run means a resource differs from its template (the run log says which and how); GitHub emails the
+# repository owner about a failed scheduled run. The power workflow's own changes (service counts, the rule that opens the tool
+# UIs to your address) are known and do not fail the check. Run it by hand from the Actions tab for any environment.
+name: 2 Env · drift check
+
+on:
+  schedule:
+    - cron: "43 20 * * 0"   # Sundays, outside the working week
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment
+        type: choice
+        options: [dev, staging, prod]
+        default: dev
+      region:
+        description: AWS region of the deployment
+        type: choice
+        options: [environment default, ap-southeast-1, ap-southeast-2]
+        default: environment default
+
+permissions:
+  contents: read
+  id-token: write   # OIDC token for AWS; no stored credentials
+
+concurrency:
+  group: aws-ops-${{ inputs.environment || 'dev' }}
+  cancel-in-progress: false
+
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ${{ inputs.environment || 'dev' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/aws-environment
+        id: target
+        with:
+          environment: ${{ inputs.environment || 'dev' }}
+          region: ${{ inputs.region || 'environment default' }}
+          default-region: ${{ vars.AWS_REGION }}
+          account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          requirements-file: requirements/ci.txt
+
+      # A stack that does not exist yet (nothing deployed) is not drift: say so and finish green.
+      - name: Check for drift
+        env:
+          ENVIRONMENT: ${{ inputs.environment || 'dev' }}
+          AWS_REGION: ${{ steps.target.outputs.region }}
+        run: |
+          if ! aws cloudformation describe-stacks --stack-name "sepsis-$ENVIRONMENT" >/dev/null 2>&1; then
+            echo "There is no stack sepsis-$ENVIRONMENT, so there is nothing to check." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          set -o pipefail
+          python scripts/aws_drift.py --stack "sepsis-$ENVIRONMENT" --region "$AWS_REGION" | tee -a "$GITHUB_STEP_SUMMARY"

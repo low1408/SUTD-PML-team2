@@ -80,7 +80,7 @@ failed while a task was being replaced.
 | `PLATFORM` | `linux/amd64` | Matches Fargate. On an Apple Silicon Mac this runs under emulation and is slower; use `linux/arm64` for speed, not for latency numbers |
 | `ALB_PORT` | `8080` | Local port of the load balancer |
 | `MLFLOW_URI` | `sqlite:///artifacts/mlflow.db` | Registry the model is taken from |
-| `BASE_IMAGE` | `python:3.12-slim` | Use `mirror.gcr.io/library/python:3.12-slim` if Docker Hub rate-limits |
+| `BASE_IMAGE` | the Dockerfile default, `python:3.12-slim` pinned by digest | Use `mirror.gcr.io/library/python@<same digest>` if Docker Hub rate-limits |
 | `EXTRA_CA_CERT` | none | CA file for a TLS-inspecting proxy, passed as a build secret only |
 | `PYTHON` | `python` | Interpreter with the `tracking` extra installed |
 
