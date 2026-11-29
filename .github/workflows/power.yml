@@ -1,13 +1,12 @@
-# Shows, starts or stops everything in an environment that bills while it is on: the MLflow server, the
-# Evidently UI and the database. Manual only, no schedule. Training steps and the scoring Lambda cost nothing
-# between uses, so they are not touched.
+# Checks a deployment or shows, starts or stops the services that bill while on: MLflow, Evidently and the database.
+# Training steps and the scoring Lambda cost nothing between uses, so they are not touched.
 #
 #   status  what is on, what it costs per hour, anything that cannot be stopped (load balancer, NAT gateway)
 #   start   database, then the services; --allow opens the tool UIs to one address (your own, x.x.x.x/32)
 #   stop    services to zero, database stopped, browser access closed; refuses while a pipeline step runs
 #
 # Same GitHub environments, variables and OIDC roles as deploy.yml.
-name: 2 Env · power
+name: 2 Env · power and verify
 
 on:
   workflow_dispatch:
@@ -23,10 +22,14 @@ on:
         options: [environment default, ap-southeast-1, ap-southeast-2]
         default: environment default
       action:
-        description: status shows what is on; start brings the tools up; stop shuts down everything that bills
+        description: Verify the deployment, inspect costs, start services or stop billable services
         type: choice
-        options: [status, start, stop]
+        options: [verify, status, start, stop]
         default: status
+      expect_model:
+        description: Verify only. Also require the scoring function and a signed health response
+        type: boolean
+        default: false
       component:
         description: Which tools (starting the MLflow server also starts its database)
         type: choice
@@ -72,8 +75,18 @@ jobs:
           role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           requirements-file: requirements/ci.txt
 
+      - name: Verify the deployment
+        if: inputs.action == 'verify'
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          AWS_REGION: ${{ steps.target.outputs.region }}
+          TAG: ${{ github.sha }}
+          EXPECT: ${{ inputs.expect_model && '--expect-model' || '' }}
+        run: bash scripts/aws_deploy.sh verify --tag "" ${EXPECT:+"$EXPECT"}
+
       # Inputs go through the environment, never into the script text.
       - name: Power ${{ inputs.action }}
+        if: inputs.action != 'verify'
         env:
           ENVIRONMENT: ${{ inputs.environment }}
           CONFIRM_PROD: ${{ inputs.environment == 'prod' && 'yes' || '' }}

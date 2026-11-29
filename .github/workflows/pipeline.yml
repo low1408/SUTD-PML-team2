@@ -111,7 +111,7 @@ jobs:
           {
             echo "### Started. It runs on its own in AWS (about 2 to 3 hours for the full real data)."
             echo "- Where it is: run this workflow again with action **status**."
-            echo "- When it reaches the approval step an email arrives: then run **promote**, then **approve**."
+            echo "- When it reaches the approval step an email arrives: run **model-release** with operation **promote**, then **answer approval**."
             echo "- Not wanted any more: run this workflow with action **stop**."
           } >> "$GITHUB_STEP_SUMMARY"
 

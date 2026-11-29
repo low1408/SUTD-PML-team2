@@ -127,7 +127,7 @@ for the commit and starts the Step Functions pipeline (it does not wait: use the
 | Approval | An email with a token and the report location. A reviewer who is not the trainer runs `aws_deploy.sh promote <version> "<name>"`, then `aws_deploy.sh approve <token>`. | |
 | Evaluate and publish | The one frozen evaluation of `@production`, then a write-once copy of the model. | `models/vN/` |
 
-Then run **deploy** (mode `auto` serves it, or choose "full deploy") to serve it on Lambda, and **verify** with `expect_model` ticked.
+Then run **deploy** (mode `auto` serves it, or choose "full deploy") to serve it on Lambda, and **power** with action `verify` and `expect_model` ticked.
 Rehearse with `synthetic` first (a few cents of Fargate time); a real PhysioNet run costs more and its search
 takes longer. Start with a small `limit` (for example 2000 stays per hospital) to check the download. The
 approval email needs the `ALERT_EMAIL` subscription to be confirmed. From a shell the same run is
@@ -158,11 +158,11 @@ aws service-quotas request-service-quota-increase --service-code sagemaker --reg
   --quota-code <code from the table> --desired-value 2
 ```
 
-**verify** shows a warning for each quota that is still 0.
+**power** with action `verify` shows a warning for each quota that is still 0.
 
 ## Checking that everything is deployed
 
-Run **verify**: Actions → **verify** → Run workflow (environment, region; tick "expect_model" after a full deploy).
+Run **power**: Actions → **power** → Run workflow, choose action `verify` (environment, region; tick `expect_model` after a full deploy).
 The deploy workflow also runs it as its last step. From a shell: `bash scripts/aws_deploy.sh verify` (add
 `--expect-model` after a full deploy). It is read-only and prints PASS, WARN or FAIL per component, and writes the
 same table to the run summary:

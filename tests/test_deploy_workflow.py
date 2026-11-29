@@ -102,7 +102,7 @@ class DeployWorkflowTests(unittest.TestCase):
     def test_workflows_with_aws_access_install_only_hash_locked_packages(self):
         import re
 
-        for name in ("deploy.yml", "pipeline.yml", "verify.yml", "teardown.yml"):
+        for name in ("deploy.yml", "pipeline.yml", "power.yml", "teardown.yml", "model-release.yml"):
             workflow = PATH.parents[2] / ".github" / "workflows" / name
             lines = [
                 line

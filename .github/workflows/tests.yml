@@ -24,7 +24,7 @@ permissions:
 
 concurrency:
   group: tests-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # Decide what this change needs. Pull request: against its base. Push: against the commit before it. Manual: everything.
@@ -186,6 +186,61 @@ jobs:
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.57.1@sha256:5c59e08f980b5d4d503329773480fcea2c9bdad7e381d846fbf9f2ecb8050f6b \
             image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 0 sepsis-warning:ci
 
+  # Publish commit-tagged images after main changes that need a rebuild. The deploy workflow can also build them on demand.
+  prebuild-images:
+    needs: changes
+    if: github.event_name == 'push' && needs.changes.outputs.docker == 'true' && vars.AUTO_PREBUILD != 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: dev
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: aws-ops-dev
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/aws-target
+        id: target
+        with:
+          environment: dev
+          region: environment default
+          default-region: ${{ vars.AWS_REGION }}
+          account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+
+      - name: Is there a stack to hold the images?
+        id: stack
+        run: |
+          if aws cloudformation describe-stacks --stack-name sepsis-dev >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "### Nothing built" >> "$GITHUB_STEP_SUMMARY"
+            echo "There is no stack sepsis-dev yet, so there is no registry. The first deploy creates it and builds the images." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: ./.github/actions/python-tools
+        if: steps.stack.outputs.exists == 'true'
+        with:
+          requirements-file: requirements/ci.txt
+
+      - name: Build and push the images for this commit (already existing ones are reused)
+        if: steps.stack.outputs.exists == 'true'
+        env:
+          ENVIRONMENT: dev
+          AWS_REGION: ${{ steps.target.outputs.region }}
+          TAG: ${{ github.sha }}
+          IMAGES_PARALLEL: "1"
+        run: |
+          bash scripts/aws_deploy.sh images
+          echo "### Images pushed for ${GITHUB_SHA:0:12}" >> "$GITHUB_STEP_SUMMARY"
+          echo "A later deploy of this commit reuses them and skips the build." >> "$GITHUB_STEP_SUMMARY"
+
   # CloudFormation structure and resource properties; no AWS credentials, nothing deployed.
   cloudformation:
     needs: changes
@@ -243,7 +298,7 @@ jobs:
   # The one required check. A job that was not needed is skipped, which is fine; a job that failed or was cancelled is not.
   ci-ok:
     if: always()
-    needs: [changes, guard, unit, docker-image, cloudformation, audit, workflows]
+    needs: [changes, guard, unit, docker-image, prebuild-images, cloudformation, audit, workflows]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

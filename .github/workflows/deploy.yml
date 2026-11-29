@@ -210,7 +210,7 @@ jobs:
           {
             echo "### Training started"
             echo "It runs on its own in AWS (about 2 to 3 hours). Follow it with the **pipeline** workflow, action status."
-            echo "When the approval email arrives: **promote**, then **approve**, then run **deploy** again to serve the new model."
+            echo "When the approval email arrives: **model-release** with operation **promote**, then **answer approval**, then **deploy** again to serve the model."
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publish the promoted model and serve it
@@ -293,7 +293,7 @@ jobs:
             elif [ "$DRY" = true ]; then
               echo "- That was a dry run. Run **deploy** again with dry_run unticked to do it."
             elif [ "$RETRAINED" = true ]; then
-              echo "- Training is running. When the approval email arrives: **promote**, **approve**, then **deploy** again."
+              echo "- Training is running. When the approval email arrives: **model-release** with **promote**, then **answer approval**, then **deploy** again."
             elif [ "$SERVED" = true ]; then
               echo "- Show it: run the **demo** workflow. When finished, run **power** with \`stop\` so nothing bills."
             else

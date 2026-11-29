@@ -56,19 +56,21 @@ class TestsWorkflowTests(unittest.TestCase):
         self.assertIn("scoring lambda training tools", (WORKFLOWS / "tests.yml").read_text(encoding="utf-8"))
 
 
-class ImagesWorkflowTests(unittest.TestCase):
+class ImagePrebuildTests(unittest.TestCase):
     def setUp(self):
-        self.images = load("images.yml")
-        self.text = (WORKFLOWS / "images.yml").read_text(encoding="utf-8")
+        self.tests = load("tests.yml")
+        self.images = self.tests["jobs"]["prebuild-images"]
+        self.text = (WORKFLOWS / "tests.yml").read_text(encoding="utf-8")
 
-    def test_it_builds_on_merge_for_image_inputs_only_and_keeps_the_manual_button(self):
-        self.assertEqual(self.images["on"]["push"]["branches"], ["main"])
-        self.assertIn("Dockerfile", self.images["on"]["push"]["paths"])
-        self.assertIn("requirements/**", self.images["on"]["push"]["paths"])
-        self.assertIn("workflow_dispatch", self.images["on"])
+    def test_it_prebuilds_only_for_main_pushes_needing_images(self):
+        condition = self.images["if"]
+        self.assertIn("github.event_name == 'push'", condition)
+        self.assertIn("needs.changes.outputs.docker == 'true'", condition)
+        self.assertIn("vars.AUTO_PREBUILD != 'false'", condition)
+        self.assertEqual(self.images["environment"], "dev")
 
     def test_it_can_be_switched_off_and_skips_when_there_is_no_stack(self):
-        self.assertIn("vars.AUTO_PREBUILD != 'false'", self.images["jobs"]["images"]["if"])
+        self.assertEqual(self.images["needs"], "changes")
         self.assertIn("describe-stacks", self.text)
         self.assertIn("steps.stack.outputs.exists == 'true'", self.text)
 
@@ -84,10 +86,9 @@ class ImagesWorkflowTests(unittest.TestCase):
 
 
 class AwsWorkflowsStayManualTests(unittest.TestCase):
-    def test_everything_that_changes_aws_is_started_by_hand(self):
+    def test_high_impact_operations_are_still_manual(self):
         for name in (
-            "deploy", "pipeline", "promote", "approve", "demo", "monitor", "performance", "power", "teardown", "verify",
-            "collect-results",
+            "deploy", "pipeline", "model-release", "demo", "monitor", "performance", "power", "teardown", "collect-results",
         ):
             self.assertEqual(list(load(f"{name}.yml")["on"]), ["workflow_dispatch"], name)
 
@@ -99,14 +100,11 @@ class AwsWorkflowsStayManualTests(unittest.TestCase):
 class WorkflowOrganizationTests(unittest.TestCase):
     EXPECTED_NAMES = {
         "tests.yml": "1 CI · tests",
-        "images.yml": "1 CI · images",
         "deploy.yml": "2 Env · deploy",
-        "verify.yml": "2 Env · verify",
-        "power.yml": "2 Env · power",
+        "power.yml": "2 Env · power and verify",
         "teardown.yml": "2 Env · teardown",
         "pipeline.yml": "3 Model · pipeline",
-        "promote.yml": "3 Model · promote",
-        "approve.yml": "3 Model · approve",
+        "model-release.yml": "3 Model · release",
         "collect-results.yml": "3 Model · collect-results",
         "demo.yml": "4 Ops · demo",
         "monitor.yml": "4 Ops · monitor",
@@ -156,8 +154,8 @@ class WorkflowOrganizationTests(unittest.TestCase):
 
     def test_every_aws_workflow_uses_the_shared_environment_action(self):
         names = (
-            "approve.yml", "collect-results.yml", "demo.yml", "deploy.yml", "monitor.yml",
-            "performance.yml", "pipeline.yml", "power.yml", "promote.yml", "teardown.yml", "verify.yml",
+            "collect-results.yml", "demo.yml", "deploy.yml", "model-release.yml", "monitor.yml",
+            "performance.yml", "pipeline.yml", "power.yml", "teardown.yml",
         )
         for name in names:
             workflow = load(name)
@@ -171,8 +169,8 @@ class WorkflowOrganizationTests(unittest.TestCase):
             self.assertEqual(setup.get("id"), "target", name)
 
     def test_images_workflow_installs_python_only_when_registry_exists(self):
-        workflow = load("images.yml")
-        steps = next(iter(workflow["jobs"].values()))["steps"]
+        workflow = load("tests.yml")
+        steps = workflow["jobs"]["prebuild-images"]["steps"]
         python_setup = next(step for step in steps if step.get("uses") == "./.github/actions/python-tools")
         self.assertEqual(python_setup["if"], "steps.stack.outputs.exists == 'true'")
 

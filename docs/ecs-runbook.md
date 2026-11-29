@@ -8,8 +8,7 @@ approval, serving and monitoring are containers; what bills while idle can be sw
 | Part | Runs as | Bills while idle? | Started and stopped by |
 |---|---|---|---|
 | Training steps (prepare, tune, train, frozen evaluation, publish) | one-off Fargate tasks | no | the **pipeline** workflow |
-| Promote | one-off Fargate task under the approver role | no | the **promote** workflow |
-| Approve | Step Functions answer | no | the **approve** workflow |
+| Promote / approve | one-off Fargate task or Step Functions answer | no | **model-release** (`promote` or `answer approval`) |
 | MLflow server and registry | Fargate service + RDS PostgreSQL | **yes** | the **power** workflow |
 | Evidently UI | Fargate service | **yes** | the **power** workflow |
 | Evidently drift report | one-off Fargate task | no | the **monitor** workflow |
@@ -18,7 +17,7 @@ approval, serving and monitoring are containers; what bills while idle can be sw
 
 **No SageMaker access needed.** `infra/params/dev.json` has `EnableSageMaker=false`: the stack then creates no SageMaker
 resource or permission (no training role, no MLflow App, no SageMaker statements in the team policies), and no script calls
-a SageMaker API (**verify** skips its SageMaker checks, **deploy** reads the published model from S3 instead of the
+a SageMaker API (**power** with action `verify` skips its SageMaker checks, **deploy** reads the published model from S3 instead of the
 SageMaker MLflow App). When AWS approves the access, set `EnableSageMaker` to `true` and, if you want to use it,
 `TrainingBackend` and `MlflowBackend` to `sagemaker` (and `EnableSageMakerMlflowApp` to `true`) in the params file, then
 run **deploy**. A rule refuses a SageMaker backend while `EnableSageMaker` is `false`.
@@ -31,7 +30,7 @@ SageMaker MLflow App again), `EnableEvidently`.
 
 1. **Deploy** workflow, mode "stack and images only" (or `auto`, which does the same on a new account). It runs the stack update twice on purpose: the second run creates
    the MLflow and Evidently services once their image exists.
-2. Check the quotas with **verify** (Fargate vCPU; the deploy workflow reports the required capacity).
+2. Check the quotas with **power** → action `verify` (Fargate vCPU; the deploy workflow reports the required capacity).
 3. The PhysioNet data is copied once with `aws_deploy.sh fetch-data` (the **pipeline** workflow does it when you pick
    `data_source = physionet`). A marker (`raw/physionet/_SUCCESS`) records the finished copy, and the prepared data
    carries its own marker with SHA-256 hashes, so reruns do nothing. Real data cannot be overwritten by a rehearsal.
@@ -43,8 +42,8 @@ SageMaker MLflow App again), `EnableEvidently`.
 | 1 | Start the tools | **power** start, component `all`, `allow_cidr` = your address as `x.x.x.x/32` | 5 to 10 minutes. The job summary prints the MLflow and Evidently URLs |
 | 2 | Real-data run | **pipeline**: `action = start`, `data_source = physionet`, trials 6 | About 2 to 3 hours the first time. The workflow starts the run and ends (GitHub's AWS login lasts one hour, so it cannot follow a run of this length). It stops at the approval and emails you. Run **pipeline** with `action = status` to see the step, the age and what is running on Fargate, and `action = stop` to end it |
 | 3 | Review | open the MLflow URL and `s3://<bucket>/reports/<run>/` | metrics table, PR curves, figures |
-| 4 | Promote | **promote** with the model version | Runs as the approver role; the GitHub user is recorded as reviewer |
-| 5 | Approve | **approve** | Then the one frozen evaluation and the publish run |
+| 4 | Promote | **model-release**, operation `promote`, with the model version | Runs as the approver role; the GitHub user is recorded as reviewer |
+| 5 | Approve | **model-release**, operation `answer approval` | Then the one frozen evaluation and the publish run |
 | 6 | Serve | **deploy**, mode "full deploy" (or mode `auto`: it serves a newer approved model by itself) | Canary on Lambda. It deploys the newest model the pipeline published to S3 (`MODEL_VERSION` picks another); a real-data model without a recorded approval and frozen evaluation is refused |
 | 7 | Predict | **demo**, `split = validation` | Replays stays through the live endpoint; the page goes to the private bucket |
 | 8 | Monitor | **monitor** `reference` once, then `report` | Reference from hospital A validation; report from the prediction log |
@@ -104,7 +103,7 @@ update fails with a reason instead of waiting. The failure list shows only the l
 | A step fails | the failure reason is in `s3://<bucket>/training-output/<run>/<step>/output/failure`; logs in `/ecs/<environment>-training` |
 | `stack` cannot create the MLflow service | the tools image must exist first: run **deploy** again |
 | Evidently report has no reference | **monitor** with action `reference` for the deployed model |
-| Task cannot start | Fargate vCPU quota (**verify**; the default is 6 vCPU, the tools and a training task need 5), or lower `EcsTrainingCpu` |
+| Task cannot start | Fargate vCPU quota (**power** → action `verify`; the default is 6 vCPU, the tools and a training task need 5), or lower `EcsTrainingCpu` |
 
 What was checked against AWS documentation, and what still has to be watched on the first run, is in [aws-assumptions.md](aws-assumptions.md).
 

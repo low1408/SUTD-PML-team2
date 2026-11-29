@@ -250,8 +250,9 @@ class WorkflowAndScriptTests(unittest.TestCase):
         workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "power.yml").read_text(encoding="utf-8"))
         self.assertEqual(set(workflow[True]), {"workflow_dispatch"})           # no schedule, no push trigger
         inputs = workflow[True]["workflow_dispatch"]["inputs"]
-        self.assertEqual(inputs["action"]["options"], ["status", "start", "stop"])
+        self.assertEqual(inputs["action"]["options"], ["verify", "status", "start", "stop"])
         self.assertEqual(inputs["component"]["options"], ["all", "mlflow", "evidently", "database"])
+        self.assertIn("expect_model", inputs)
         self.assertEqual(workflow["permissions"]["id-token"], "write")
         for step in workflow["jobs"]["power"]["steps"]:
             self.assertNotIn("${{ inputs.", step.get("run", ""), step.get("name"))   # inputs reach the script through env only

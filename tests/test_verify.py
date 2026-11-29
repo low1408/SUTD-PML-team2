@@ -196,9 +196,11 @@ class VerifyTests(unittest.TestCase):
 
     def test_script_and_workflows(self):
         self.assertIn("aws_verify.py", (ROOT / "scripts" / "aws_deploy.sh").read_text(encoding="utf-8"))
-        workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "verify.yml").read_text(encoding="utf-8"))
+        workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "power.yml").read_text(encoding="utf-8"))
         self.assertEqual(workflow["permissions"]["id-token"], "write")
-        self.assertIn("ap-southeast-2", workflow[True]["workflow_dispatch"]["inputs"]["region"]["options"])
+        inputs = workflow[True]["workflow_dispatch"]["inputs"]
+        self.assertIn("ap-southeast-2", inputs["region"]["options"])
+        self.assertIn("verify", inputs["action"]["options"])
         deploy = yaml.safe_load((ROOT / ".github" / "workflows" / "deploy.yml").read_text(encoding="utf-8"))
         names = [step.get("name") for step in deploy["jobs"]["deploy"]["steps"]]
         self.assertIn("Verify every deployed component", names)

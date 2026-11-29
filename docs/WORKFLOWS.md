@@ -1,12 +1,12 @@
 # Workflows: what each option does
 
-Thirteen workflows, one page. The display-name prefixes group them by lifecycle. **Automatic** ones start by themselves; every other workflow is started by hand
+Ten workflows, one page. The display-name prefixes group them by lifecycle. **Automatic** ones start by themselves; every other workflow is started by hand
 (**Actions → the workflow → Run workflow**), and the automatic ones also have a Run workflow button. For the click order see
 [RUN-ORDER.md](RUN-ORDER.md); for what CI runs see [cicd.md](cicd.md).
 
 Every AWS manual workflow takes **environment** (`dev`, `staging`, `prod`; staging and prod wait for their reviewers) and
 **region** (`environment default`, `ap-southeast-1`, `ap-southeast-2`). The `tests` workflow has only its `run_everything`
-switch; `images` defaults to `dev` and the environment's region on push.
+switch. Its automatic image prebuild always targets dev and runs only on qualifying pushes to main.
 AWS workflows serialize by environment, so two operations in the same environment do not overlap even when they select
 different regions.
 
@@ -14,15 +14,12 @@ different regions.
 
 | Group | Workflow | Starts | Needs AWS | Changes AWS? | Use it to |
 |---|---|---|---|---|---|
-| **1 CI** | **tests** | pull request, push to main, weekly; also by hand | no | no | Lint, type-check, test, scan; only what the change needs |
-| **1 CI** | **images** | push to main for image inputs; also by hand | yes | images only | Build the images ahead of a deploy |
+| **1 CI** | **tests** | pull request, push to main, weekly; also by hand | no (image prebuild uses AWS on main) | no (image prebuild writes images only) | Lint, test, scan; prebuild images when needed |
 | **2 Env** | **deploy** | by hand | yes | **yes** | Create or update the stack, serve a model, start training |
-| **2 Env** | **verify** | by hand | yes | read-only | Check every deployed component |
-| **2 Env** | **power** | by hand | yes | starts and stops services | See, start or stop what bills; open browser access |
+| **2 Env** | **power** | by hand | yes | verifies, starts or stops services | Check the deployment, see costs, start or stop billable tools |
 | **2 Env** | **teardown** | by hand | yes | **deletes** | Plan or perform a removal |
 | **3 Model** | **pipeline** | by hand | yes | starts, stops a training run | Train on real data; check or stop a run |
-| **3 Model** | **promote** | by hand | yes | model alias and tags | Record the review of a model version |
-| **3 Model** | **approve** | by hand | yes | releases the pipeline | Approve or reject the waiting model |
+| **3 Model** | **model-release** | by hand | yes | model alias and pipeline decision | Promote a version, then approve or reject the waiting run |
 | **3 Model** | **collect-results** | by hand, once, at the very end | yes | no (opens a pull request) | Pull the aggregate results from S3 into the repo for the report |
 | **4 Ops** | **demo** | by hand | yes | writes a page to S3 | Replay stays through the live API |
 | **4 Ops** | **monitor** | by hand | yes | writes reports to S3 | Build the Evidently reference, make the drift report |
@@ -70,11 +67,11 @@ stopped tasks. A run that finishes green records its state in S3.
 
 | Workflow | Option | Effect |
 |---|---|---|
-| **promote** | `model_version` | The version number (digits only). Records reviewer and approver, moves `@production`. Refused if it is not a number, was never registered, or the same principal registered and approves it |
-| | `require_real_data` ticked | Refuses a version trained on the synthetic fixture |
-| **approve** | `decision = approve` | Releases the waiting run: the one frozen evaluation (hospital A test and hospital B, once), then the publish to `models/vN/` with `registry.json` |
-| | `decision = reject` | Ends the run and sends a failure notice; `reason` is stored |
-| | `execution` | The run id from the email. Empty = the only run waiting; several waiting gives an error |
+| **model-release** | `operation = promote` | Enter `model_version` (digits only); records the reviewer and moves `@production`. Refuses an unregistered version or one registered by the same principal |
+| | `require_real_data` ticked | Promotion refuses a version trained on the synthetic fixture |
+| | `operation = answer approval`, `decision = approve` | Releases the waiting run: the frozen evaluation, then publishes to `models/vN/` with `registry.json` |
+| | `decision = reject` | Ends the run and stores the reason |
+| | `execution` | Approval only. Run id from the email; empty means the only run waiting |
 | **demo** | `mode = ward` (default) | The replay page: a few stays in beds, scored hour by hour through the live API, written to the private bucket `reports/demo/<time>/`. **At most 24 beds** (a limit in `ward.py` for a readable page) and always the same seeded mix. Each stay is one request, so one prediction-log row |
 | | `mode = traffic` | Sends many different stays through `/score` and makes **no page**: only the service's own prediction log grows. Use it to give **monitor** the 200 or more requests it needs |
 | | `split = validation` | Hospital A validation stays. Safe before the freeze |
@@ -87,7 +84,8 @@ stopped tasks. A run that finishes green records its state in S3.
 
 | Workflow | Option | Effect |
 |---|---|---|
-| **power** | `action = status` | Lists what is on, the browser URLs, the estimated hourly cost |
+| **power** | `action = verify` | Checks every deployed component; `expect_model` also requires the scoring function and signed `/health` response |
+| | `action = status` | Lists what is on, the browser URLs and estimated hourly cost |
 | | `action = start` | Starts the chosen tools; MLflow also starts its database |
 | | `component` | `all`, `mlflow`, `evidently` or `database` |
 | | `allow_cidr` | Start only: your address as `x.x.x.x/32` opens the tool pages to it. Empty keeps them closed |
@@ -99,10 +97,7 @@ stopped tasks. A run that finishes green records its state in S3.
 | **performance** | `sample_limit` | Downloads this many public records per hospital; up to 50 anonymized Hospital B stays are used for requests |
 | | `users`, `spawn_rate`, `duration` | Locust load; capped at 10 users, 2 new users/s and 120 seconds. Requests are signed with the workflow's OIDC role |
 | | result artifact | Aggregate request statistics and model provenance only. Temporary source data and payloads are not uploaded |
-| **verify** | `expect_model` off | Checks every component; no scoring function is a warning |
-| | `expect_model` ticked | Also requires the scoring function and a signed `/health` answer. Run it after serving a model |
-
-Output of verify: a PASS, WARN or FAIL line per component in the run summary; the run fails on any FAIL.
+Output of `power` with action `verify`: a PASS, WARN or FAIL line per component in the run summary; it fails on any FAIL.
 
 ## 6. collect-results
 
@@ -147,4 +142,4 @@ Anything but `plan only` needs `confirm` set to the stack name (`sepsis-dev`, `s
 | **tests** | pull request, push to main | Classifies the change and runs only the needed jobs. `ci-ok` is the one required check |
 | | weekly | Known-vulnerability scan of the four lock files |
 | | by hand, `run_everything` ticked | Runs every job; unticked compares with main |
-| **images** | push to main that touches image inputs | Builds and pushes the images for the commit to ECR. Skips quietly if there is no stack. Repository variable `AUTO_PREBUILD` = `false` turns it off |
+| | qualifying push to main | Prebuilds and pushes commit-tagged images to dev ECR when CI classifies the change as needing a Docker build. Skips if no stack exists; set `AUTO_PREBUILD=false` to turn it off |

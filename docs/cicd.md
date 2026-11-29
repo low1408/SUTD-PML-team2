@@ -2,10 +2,9 @@
 
 Two rules:
 
-* **Checks and builds run by themselves**, and only what the change needs.
+* **Checks and image prebuilds run by themselves**, and only what the change needs.
 * **Stack and model changes are started by hand.** The **deploy** workflow chooses its stages from what changed. The
-  **images** workflow is the exception: it prebuilds and pushes commit-tagged images after qualifying pushes to `main`.
-  Approval of a model stays a human step.
+  CI workflow prebuilds commit-tagged images for dev after qualifying pushes to `main`. Model approval stays a human step.
 
 ## Start here
 
@@ -14,8 +13,8 @@ Two rules:
 | Check a change or understand a failed PR | **tests** runs automatically; `ci-ok` is the required check | No |
 | Create or update an environment, or deploy a model | **deploy** → Run workflow; use `dry_run` first if unsure | Yes |
 | Start or inspect a training run | **pipeline** → Run workflow; a green start run does not mean training finished | Yes |
-| Review and release a trained model | **promote**, then **approve** | Yes |
-| Check a deployment or manage running services | **verify** or **power** | verify: no; power: yes |
+| Review and release a trained model | **model-release** → `promote`, then `answer approval` | Yes |
+| Check a deployment or manage running services | **power** → `verify`, `status`, `start` or `stop` | verify: no; others: yes |
 | Remove an environment | **teardown**; start with `plan only` | Yes; destructive options need confirmation |
 | Run a demo, monitor drift, or measure API performance | **demo**, **monitor**, or **performance** | Yes |
 | Collect aggregate experiment results | **collect-results**; use `dry_run` first | Opens a pull request |
@@ -31,7 +30,7 @@ AWS runs wait for their GitHub environment reviewers.
 Workflow files stay directly in `.github/workflows/` because GitHub does not
 load workflow files from subfolders. Their `name:` prefixes group them in the
 Actions sidebar: `1 CI`, `2 Env`, `3 Model`, and `4 Ops`; filenames and run
-history stay unchanged.
+history stay organized by lifecycle.
 
 ### Where to make a change
 
@@ -71,7 +70,7 @@ mandatory, enable **Require review from Code Owners** for `main`.
 |---|---|---|---|
 | Pull request, push to main | **tests** | Classifies the change, then runs only the jobs it needs (table below). `ci-ok` is the one required check. | none |
 | Weekly | **tests** | Known-vulnerability scan of the four lock files | none |
-| Push to main that touches `Dockerfile`, `requirements/`, `src/` or `pyproject.toml` | **images** | Builds the images for that commit and pushes them to ECR, so deploy skips the build | writes images only |
+| Push to main classified as needing Docker | **tests / prebuild-images** | Builds commit-tagged images for dev and pushes them to ECR, so deploy can reuse them | writes images only |
 | Weekly | **dependabot** | Pull requests that move the pinned GitHub Actions forward | none |
 
 ### What the tests workflow runs
@@ -126,7 +125,7 @@ The plan is printed in the run summary with the reason for each stage. A run tha
 
 1. **Plan**
 2. **Validate**: template check and change-set preview, nothing created
-3. **Images** (reused if the images workflow built them) and **stack**: update, then wait for MLflow and Evidently to be healthy
+3. **Images** (reused if the CI prebuild job already pushed them) and **stack**: update, then wait for MLflow and Evidently to be healthy
 4. **Retrain**: copy the real data once (a marker), switch MLflow on if it is off, start the pipeline, do not wait for it
 5. **Serve**: publish the approved model, update the Lambda, smoke test
 6. **Verify**: every component exists and is healthy
@@ -138,21 +137,21 @@ The plan is printed in the run summary with the reason for each stage. A run tha
 |---|---|
 | 1 | Nothing exists: creates the stack and images. Says training comes next |
 | 2 | Stack is up, nothing trained: starts the real-data run, which ends at the approval email |
-| (you) | **promote**, then **approve** |
+| (you) | **model-release** with `promote`, then `answer approval` |
 | 3 | A model is published and none is served: serves it, runs the smoke test |
 | later | Only what changed: docs do nothing; serving code serves again; training code retrains |
 
 ## What stays manual, and why
 
-* **promote** and **approve**: a different person reviews and approves each model. This is the governance control; the workflow
-  that starts training cannot approve its own model.
-* **power**, **demo**, **monitor**, **performance**, **pipeline**, **teardown**, **verify**: they act on running resources or cost money. They work as before.
+* **model-release** keeps `promote` and `answer approval` as separate manual operations. A different person reviews and approves each
+  model; the workflow that starts training cannot approve its own model.
+* **power**, **demo**, **monitor**, **performance**, **pipeline**, **teardown**: they act on running resources, use data, or cost money, so they remain manual.
 
 ## Good to know
 
 * Any stack update moves the MLflow and Evidently services to the new commit's image. It is a rolling replace and takes a minute or two.
 * A retrain records the commit when it **starts**. If the run fails, start it again with `retrain` = yes.
-* The images workflow skips quietly when there is no stack, and can be turned off with the repository variable `AUTO_PREBUILD` = `false`.
+* The CI image-prebuild job skips quietly when there is no stack, and can be turned off with the repository variable `AUTO_PREBUILD` = `false`.
 * Pull requests from forks never get AWS access: CI runs without any secrets.
 * AWS workflows serialize by environment, including runs targeting different regions. This prevents a region alias such as
   `environment default` from bypassing the deployment lock.

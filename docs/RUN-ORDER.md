@@ -1,7 +1,7 @@
 # Run order: what to click, in which order
 
 Everything is started from **GitHub → Actions → the workflow → Run workflow**. Waiting is most of the time (about 3.5 hours for a
-first real run). The one rule: **deploy → pipeline → promote → approve → deploy → demo → monitor → performance → collect-results → teardown**.
+first real run). The one rule: **deploy → pipeline → model-release (promote) → model-release (answer approval) → deploy → demo → monitor → performance → collect-results → teardown**.
 
 ## 0. Once per AWS account and region (not in GitHub)
 
@@ -18,8 +18,8 @@ first real run). The one rule: **deploy → pipeline → promote → approve →
 | 1 | **deploy** | `mode = auto` | Creates the infrastructure and the images (15 to 25 min) | Verify is green, or only the Lambda line is red on a first run |
 | 2 | **pipeline** | `action = start`, `data_source = physionet`, `prepare` ticked, `trials = 6` | Copies the real data once, tunes, trains, writes the report | **pipeline** `status` says `WaitForApproval` (2 to 3 h) |
 | 3 | review | MLflow UI, `reports/<run>/` in S3 | Check metrics, real-data tag and the report | You are satisfied |
-| 4 | **promote** | `model_version = 1` (digits only) | Records the reviewer and moves `@production` | It succeeds |
-| 5 | **approve** | `decision = approve` | Runs the one frozen evaluation and publishes the model | **pipeline** `status` says `SUCCEEDED` |
+| 4 | **model-release** | `operation = promote`, `model_version = 1` (digits only) | Records the reviewer and moves `@production` | It succeeds |
+| 5 | **model-release** | `operation = answer approval`, `decision = approve` | Runs the one frozen evaluation and publishes the model | **pipeline** `status` says `SUCCEEDED` |
 | 6 | **deploy** | `mode = auto`, `retrain = no` | Serves the model, smoke test, verify, records the state | Green |
 | 7 | **demo**, then **monitor** | `mode = ward`, `split = validation`; then `mode = traffic`, `stays = 300`; then **monitor** `reference`, then `report` | The ward page shows alerts; the traffic run gives the 200 or more requests the drift report needs | The Evidently UI shows the project |
 | 8 | **performance** | `sample_limit = 500`, `users = 5`, `spawn_rate = 1`, `duration = 60` | Bounded signed Locust requests using temporary Hospital B payloads | Aggregate report artifact is committed |
@@ -32,7 +32,7 @@ URLs; they change every time a service restarts.
 ## 2. Things that trip people up
 
 - **A green pipeline workflow only means the run started.** The run itself takes hours; read **pipeline** `status`.
-- **promote before approve.** Approve releases the pipeline, and its next step refuses a model that was not promoted.
+- **Promote before answering approval.** The model-release operation `answer approval` releases the pipeline, and its next step refuses a model that was not promoted.
 - **`model_version` is a plain number** (`1`, not `v1`). It is shown in the approval email and in the MLflow UI.
 - **Do not run deploy or power stop while the pipeline is in Prepare, Tune, Train or EvaluateAndPublish.** A stack update restarts
   MLflow, which the run still needs.
