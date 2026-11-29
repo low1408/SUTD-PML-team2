@@ -62,7 +62,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/aws-target
+      - uses: ./.github/actions/aws-environment
         id: target
         with:
           environment: ${{ inputs.environment }}
@@ -70,9 +70,6 @@ jobs:
           default-region: ${{ vars.AWS_REGION }}
           account-id: ${{ vars.AWS_ACCOUNT_ID }}
           role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
-
-      - uses: ./.github/actions/python-tools
-        with:
           requirements-file: requirements/ci.txt
 
       # Inputs go through the environment, never into the script text.

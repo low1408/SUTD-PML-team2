@@ -61,7 +61,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/aws-target
+      - uses: ./.github/actions/aws-environment
         id: target
         with:
           environment: ${{ inputs.environment }}
@@ -69,16 +69,13 @@ jobs:
           default-region: ${{ vars.AWS_REGION }}
           account-id: ${{ vars.AWS_ACCOUNT_ID }}
           role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          requirements-file: requirements/ci.txt
 
       - name: Summarize target
         env:
           ENVIRONMENT: ${{ inputs.environment }}
           AWS_REGION: ${{ steps.target.outputs.region }}
         run: echo "Pipeline run for '$ENVIRONMENT' in $AWS_REGION" >> "$GITHUB_STEP_SUMMARY"
-
-      - uses: ./.github/actions/python-tools
-        with:
-          requirements-file: requirements/ci.txt
 
       - name: Build the images for this commit (skipped when they already exist)
         if: inputs.action == 'start'

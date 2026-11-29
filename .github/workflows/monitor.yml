@@ -52,7 +52,7 @@ jobs:
         run: |
           case "$DAYS" in ''|*[!0-9]*) echo "days must be a whole number" >&2; exit 1 ;; esac
 
-      - uses: ./.github/actions/aws-target
+      - uses: ./.github/actions/aws-environment
         id: target
         with:
           environment: ${{ inputs.environment }}
@@ -60,9 +60,6 @@ jobs:
           default-region: ${{ vars.AWS_REGION }}
           account-id: ${{ vars.AWS_ACCOUNT_ID }}
           role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
-
-      - uses: ./.github/actions/python-tools
-        with:
           requirements-file: requirements/ci.txt
 
       - name: Build the images for this commit (skipped when they already exist)
