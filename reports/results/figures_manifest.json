@@ -1,0 +1,148 @@
+{
+  "run_dir": "/tmp/sepsis-ecs-pxth54n1/model",
+  "seed": 42,
+  "bootstrap_draws": 200,
+  "selected_model": "random_forest",
+  "split_used": "validation",
+  "metrics_files": [
+    "metrics_table.csv",
+    "metrics_table.md"
+  ],
+  "tables": [
+    {
+      "file": "metrics_table.md",
+      "shows": "Every candidate and the SIRS baseline on validation (also `metrics_table.csv`)"
+    },
+    {
+      "file": "subgroup_table.md",
+      "shows": "Bias audit: the selected model by recorded sex and age band on validation, with the largest gap (also `subgroup_table.csv`)"
+    },
+    {
+      "file": "feature_importance.md",
+      "shows": "Grouped permutation importance of the selected model on validation (also `feature_importance.csv`)"
+    }
+  ],
+  "figures": [
+    {
+      "id": "F1",
+      "file": "fig_pr_curves.png",
+      "title": "Precision-recall curves, all models and the SIRS baseline",
+      "shows": "Hourly precision against recall for every candidate and the baseline, with each model's tuned operating point marked.",
+      "made_from": [
+        "validation_scores.csv",
+        "validation_models.csv",
+        "selection_metrics.json"
+      ],
+      "recreate": "python -m sepsis_warning model-report --run artifacts/real --output reports/results --tuning artifacts/tuning --bootstrap 200",
+      "contains_stay_level_data": false
+    },
+    {
+      "id": "F2",
+      "file": "fig_metrics_bars.png",
+      "title": "Model comparison",
+      "shows": "Precision, recall, F1, average precision and hourly utility for every model and the baseline.",
+      "made_from": [
+        "validation_scores.csv",
+        "validation_models.csv",
+        "selection_metrics.json"
+      ],
+      "recreate": "python -m sepsis_warning model-report --run artifacts/real --output reports/results --tuning artifacts/tuning --bootstrap 200",
+      "contains_stay_level_data": false
+    },
+    {
+      "id": "F3",
+      "file": "fig_threshold_tradeoff.png",
+      "title": "Threshold trade-off of the selected model",
+      "shows": "Precision, recall and F1 as the alert threshold moves; the chosen threshold is marked.",
+      "made_from": [
+        "validation_scores.csv",
+        "validation_models.csv",
+        "selection_metrics.json"
+      ],
+      "recreate": "python -m sepsis_warning model-report --run artifacts/real --output reports/results --tuning artifacts/tuning --bootstrap 200",
+      "contains_stay_level_data": false
+    },
+    {
+      "id": "F4",
+      "file": "fig_calibration.png",
+      "title": "Calibration",
+      "shows": "Observed septic-hour rate against predicted probability.",
+      "made_from": [
+        "validation_scores.csv",
+        "validation_models.csv",
+        "selection_metrics.json"
+      ],
+      "recreate": "python -m sepsis_warning model-report --run artifacts/real --output reports/results --tuning artifacts/tuning --bootstrap 200",
+      "contains_stay_level_data": false
+    },
+    {
+      "id": "F5",
+      "file": "fig_confusion.png",
+      "title": "Confusion matrices",
+      "shows": "Hourly confusion matrices of the selected model and the SIRS baseline.",
+      "made_from": [
+        "validation_scores.csv",
+        "validation_models.csv",
+        "selection_metrics.json"
+      ],
+      "recreate": "python -m sepsis_warning model-report --run artifacts/real --output reports/results --tuning artifacts/tuning --bootstrap 200",
+      "contains_stay_level_data": false
+    },
+    {
+      "id": "F7",
+      "file": "fig_failure_examples.png",
+      "title": "Examples of the selected model going wrong",
+      "shows": "Probability trajectories of missed septic stays and false-alert stays (anonymised). Individual stay trajectories: check this file before it leaves the private artifacts folder.",
+      "made_from": [
+        "validation_scores.csv",
+        "validation_models.csv",
+        "selection_metrics.json"
+      ],
+      "recreate": "python -m sepsis_warning model-report --run artifacts/real --output reports/results --tuning artifacts/tuning --bootstrap 200",
+      "contains_stay_level_data": true
+    },
+    {
+      "id": "F8",
+      "file": "fig_tuning.png",
+      "title": "Hyperparameter search",
+      "shows": "Cross-validated average precision of every configuration tried, with the reference and best marked.",
+      "made_from": [
+        "/tmp/sepsis-ecs-pxth54n1/input/data/config/tuning_results.csv"
+      ],
+      "recreate": "python -m sepsis_warning model-report --run artifacts/real --output reports/results --tuning artifacts/tuning --bootstrap 200",
+      "contains_stay_level_data": false
+    },
+    {
+      "id": "F10",
+      "file": "fig_feature_importance.png",
+      "title": "Important features",
+      "shows": "Drop in average precision when all columns built from one measurement, or all columns of one kind, are shuffled.",
+      "made_from": [
+        "feature_importance.csv"
+      ],
+      "recreate": "python -m sepsis_warning model-report --run artifacts/real --output reports/results --tuning artifacts/tuning --bootstrap 200",
+      "contains_stay_level_data": false
+    }
+  ],
+  "skipped": [
+    {
+      "id": "F6",
+      "title": "Training-loss curves",
+      "reason": "no candidate recorded a training-loss history; only the hand-written NumPy models do (train with --include-numpy-models)"
+    }
+  ],
+  "environment": {
+    "python": "3.12.16",
+    "platform": "Linux-6.1.190-x86_64-with-glibc2.41",
+    "machine": "x86_64",
+    "cpu_count": 8,
+    "packages": {
+      "numpy": "2.5.4",
+      "pandas": "3.1.1",
+      "scikit-learn": "1.7.2",
+      "scipy": "1.18.1",
+      "matplotlib": "3.11.2",
+      "joblib": "1.6.0"
+    }
+  }
+}

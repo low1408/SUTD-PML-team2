@@ -1,0 +1,14 @@
+{
+  "python": "3.12.16",
+  "platform": "Linux-6.1.190-x86_64-with-glibc2.41",
+  "machine": "x86_64",
+  "cpu_count": 8,
+  "packages": {
+    "numpy": "2.5.4",
+    "pandas": "3.1.1",
+    "scikit-learn": "1.7.2",
+    "scipy": "1.18.1",
+    "matplotlib": "3.11.2",
+    "joblib": "1.6.0"
+  }
+}

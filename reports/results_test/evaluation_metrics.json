@@ -1,0 +1,47 @@
+{
+  "evaluated_at": "2026-11-30T02:26:10+00:00",
+  "model": "sepsis-warning version 3",
+  "bundle_sha256": "c08ec6522f21f49630312ce5cd8e878e229c15a8fe073849bb864873a97b4acc",
+  "selected_model": "random_forest",
+  "threshold": 0.05,
+  "cooldown_hours": 6,
+  "data_mode": "physionet",
+  "splits": {
+    "internal_test": {
+      "patients": 3051,
+      "hours": 118903,
+      "positive_hour_fraction": 0.02167312851652187,
+      "average_precision": 0.09906341884018305,
+      "auroc": 0.8067718823281294,
+      "brier_score": 0.02024155715747448,
+      "normalized_hourly_utility": 0.35080888193980375,
+      "alert_events": 2038,
+      "false_alert_events_nonseptic": 746,
+      "nonseptic_patient_days": 4285.875,
+      "false_alert_events_per_nonseptic_patient_day": 0.17406013941143875,
+      "septic_patients": 269,
+      "eligible_septic_patients_for_lead_time": 245,
+      "left_censored_septic_patients": 23,
+      "early_detection_recall": 0.5428571428571428,
+      "median_inferred_lead_hours": 9.0
+    },
+    "external_test": {
+      "patients": 20000,
+      "hours": 761995,
+      "positive_hour_fraction": 0.014147074455869133,
+      "average_precision": 0.06211192092861285,
+      "auroc": 0.7924816682564845,
+      "brier_score": 0.013648375383093046,
+      "normalized_hourly_utility": 0.2549363828678284,
+      "alert_events": 8948,
+      "false_alert_events_nonseptic": 4058,
+      "nonseptic_patient_days": 28939.<aws-account>,
+      "false_alert_events_per_nonseptic_patient_day": 0.14022336796971846,
+      "septic_patients": 1142,
+      "eligible_septic_patients_for_lead_time": 906,
+      "left_censored_septic_patients": 223,
+      "early_detection_recall": 0.47019867549668876,
+      "median_inferred_lead_hours": 9.0
+    }
+  }
+}

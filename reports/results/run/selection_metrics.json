@@ -1,0 +1,922 @@
+{
+  "data_mode": "physionet",
+  "selected_model": "random_forest",
+  "threshold": 0.05,
+  "validation_alarm_budget": 0.2,
+  "cooldown_hours": 6,
+  "selection": {
+    "rule": "One-standard-error rule on the validation split: take the model with the highest normalized hourly utility at a threshold tuned to the false-alert budget, then choose the simplest model whose utility is within one bootstrap standard error of it (ties: higher utility, fewer false alerts per non-septic patient-day, higher average precision).",
+    "best_by_utility": "hist_gradient_boosting",
+    "best_utility": 0.38332745013993585,
+    "standard_error": 0.025737497643340206,
+    "within_one_standard_error": [
+      "random_forest",
+      "hist_gradient_boosting"
+    ],
+    "selected": "random_forest"
+  },
+  "validation_models": [
+    {
+      "model": "constant_prior",
+      "patients": 3051,
+      "hours": 118668,
+      "positive_hour_fraction": 0.02172447500589881,
+      "average_precision": 0.02172447500589881,
+      "auroc": 0.5,
+      "brier_score": 0.021252531898025104,
+      "normalized_hourly_utility": 0.0,
+      "alert_events": 0,
+      "false_alert_events_nonseptic": 0,
+      "nonseptic_patient_days": 4284.5,
+      "false_alert_events_per_nonseptic_patient_day": 0.0,
+      "septic_patients": 268,
+      "eligible_septic_patients_for_lead_time": 244,
+      "left_censored_septic_patients": 24,
+      "early_detection_recall": 0.0,
+      "median_inferred_lead_hours": null,
+      "threshold": 1.01,
+      "utility_standard_error": 0.0,
+      "utility_ci_low": 0.0,
+      "utility_ci_high": 0.0,
+      "uncalibrated_brier_score": 0.021252531898025104
+    },
+    {
+      "model": "logistic_regression",
+      "patients": 3051,
+      "hours": 118668,
+      "positive_hour_fraction": 0.02172447500589881,
+      "average_precision": 0.10510071899580616,
+      "auroc": 0.7956788762577602,
+      "brier_score": 0.020401391641140253,
+      "normalized_hourly_utility": 0.2501588462217296,
+      "alert_events": 1598,
+      "false_alert_events_nonseptic": 640,
+      "nonseptic_patient_days": 4284.5,
+      "false_alert_events_per_nonseptic_patient_day": 0.14937565643599018,
+      "septic_patients": 268,
+      "eligible_septic_patients_for_lead_time": 244,
+      "left_censored_septic_patients": 24,
+      "early_detection_recall": 0.4713114754098361,
+      "median_inferred_lead_hours": 8.0,
+      "threshold": 0.06,
+      "utility_standard_error": 0.021445973506602867,
+      "utility_ci_low": 0.21017517591664103,
+      "utility_ci_high": 0.29540789319219174,
+      "uncalibrated_brier_score": 0.17239043914523766
+    },
+    {
+      "model": "random_forest",
+      "patients": 3051,
+      "hours": 118668,
+      "positive_hour_fraction": 0.02172447500589881,
+      "average_precision": 0.12132884191118679,
+      "auroc": 0.816740113489701,
+      "brier_score": 0.020055913220581232,
+      "normalized_hourly_utility": 0.37898565341267276,
+      "alert_events": 2087,
+      "false_alert_events_nonseptic": 758,
+      "nonseptic_patient_days": 4284.5,
+      "false_alert_events_per_nonseptic_patient_day": 0.1769167930913759,
+      "septic_patients": 268,
+      "eligible_septic_patients_for_lead_time": 244,
+      "left_censored_septic_patients": 24,
+      "early_detection_recall": 0.5614754098360656,
+      "median_inferred_lead_hours": 9.0,
+      "threshold": 0.05,
+      "utility_standard_error": 0.025861521391275077,
+      "utility_ci_low": 0.33112397179015646,
+      "utility_ci_high": 0.43139069330560187,
+      "uncalibrated_brier_score": 0.13707656083773717
+    },
+    {
+      "model": "hist_gradient_boosting",
+      "patients": 3051,
+      "hours": 118668,
+      "positive_hour_fraction": 0.02172447500589881,
+      "average_precision": 0.14515171417886996,
+      "auroc": 0.8322404733199363,
+      "brier_score": 0.01984032830587607,
+      "normalized_hourly_utility": 0.38332745013993585,
+      "alert_events": 2051,
+      "false_alert_events_nonseptic": 722,
+      "nonseptic_patient_days": 4284.5,
+      "false_alert_events_per_nonseptic_patient_day": 0.16851441241685144,
+      "septic_patients": 268,
+      "eligible_septic_patients_for_lead_time": 244,
+      "left_censored_septic_patients": 24,
+      "early_detection_recall": 0.5614754098360656,
+      "median_inferred_lead_hours": 9.0,
+      "threshold": 0.06,
+      "utility_standard_error": 0.025737497643340206,
+      "utility_ci_low": 0.3333211770161292,
+      "utility_ci_high": 0.4286680587858574,
+      "uncalibrated_brier_score": 0.15237756827699372
+    }
+  ],
+  "calibration": {
+    "constant_prior": {
+      "n_samples": 118668,
+      "n_positives": 2578,
+      "bin_strategy": "uniform",
+      "n_bins": 10,
+      "brier_before": 0.021252531898025104,
+      "brier_after": 0.021252531898025104,
+      "brier_delta": 0.0,
+      "ece_before": 9.852110544203777e-05,
+      "ece_after": 9.852110544203777e-05,
+      "bins_before": [
+        {
+          "bin_index": 0,
+          "bin_lower": 0.0,
+          "bin_upper": 0.1,
+          "count": 118668,
+          "positive_count": 2578,
+          "mean_predicted": 0.02162595390045677,
+          "observed_frequency": 0.02172447500589881
+        },
+        {
+          "bin_index": 1,
+          "bin_lower": 0.1,
+          "bin_upper": 0.2,
+          "count": 0,
+          "positive_count": 0,
+          "mean_predicted": null,
+          "observed_frequency": null
+        },
+        {
+          "bin_index": 2,
+          "bin_lower": 0.2,
+          "bin_upper": 0.30000000000000004,
+          "count": 0,
+          "positive_count": 0,
+          "mean_predicted": null,
+          "observed_frequency": null
+        },
+        {
+          "bin_index": 3,
+          "bin_lower": 0.30000000000000004,
+          "bin_upper": 0.4,
+          "count": 0,
+          "positive_count": 0,
+          "mean_predicted": null,
+          "observed_frequency": null
+        },
+        {
+          "bin_index": 4,
+          "bin_lower": 0.4,
+          "bin_upper": 0.5,
+          "count": 0,
+          "positive_count": 0,
+          "mean_predicted": null,
+          "observed_frequency": null
+        },
+        {
+          "bin_index": 5,
+          "bin_lower": 0.5,
+          "bin_upper": 0.6000000000000001,
+          "count": 0,
+          "positive_count": 0,
+          "mean_predicted": null,
+          "observed_frequency": null
+        },
+        {
+          "bin_index": 6,
+          "bin_lower": 0.6000000000000001,
+          "bin_upper": 0.7000000000000001,
+          "count": 0,
+          "positive_count": 0,
+          "mean_predicted": null,
+          "observed_frequency": null
+        },
+        {
+          "bin_index": 7,
+          "bin_lower": 0.7000000000000001,
+          "bin_upper": 0.8,
+          "count": 0,
+          "positive_count": 0,
+          "mean_predicted": null,
+          "observed_frequency": null
+        },
+        {
+          "bin_index": 8,
+          "bin_lower": 0.8,
+          "bin_upper": 0.9,
+          "count": 0,
+          "positive_count": 0,
+          "mean_predicted": null,
+          "observed_frequency": null
+        },
+        {
+          "bin_index": 9,
+          "bin_lower": 0.9,
+          "bin_upper": 1.0,
+          "count": 0,
+          "positive_count": 0,
+          "mean_predicted": null,
+          "observed_frequency": null
+        }
+      ],
+      "bins_after": [
+        {
+          "bin_index": 0,
+          "bin_lower": 0.0,
+          "bin_upper": 0.1,
+          "count": 118668,
+          "positive_count": 2578,
+          "mean_predicted": 0.02162595390045677,
+          "observed_frequency": 0.02172447500589881
+        },
+        {
+          "bin_index": 1,
+          "bin_lower": 0.1,
+          "bin_upper": 0.2,
+          "count": 0,
+          "positive_count": 0,
+          "mean_predicted": null,
+          "observed_frequency": null
+        },
+        {
+          "bin_index": 2,
+          "bin_lower": 0.2,
+          "bin_upper": 0.30000000000000004,
+          "count": 0,
+          "positive_count": 0,
+          "mean_predicted": null,
+          "observed_frequency": null
+        },
+        {
+          "bin_index": 3,
+          "bin_lower": 0.30000000000000004,
+          "bin_upper": 0.4,
+          "count": 0,
+          "positive_count": 0,
+          "mean_predicted": null,
+          "observed_frequency": null
+        },
+        {
+          "bin_index": 4,
+          "bin_lower": 0.4,
+          "bin_upper": 0.5,
+          "count": 0,
+          "positive_count": 0,
+          "mean_predicted": null,
+          "observed_frequency": null
+        },
+        {
+          "bin_index": 5,
+          "bin_lower": 0.5,
+          "bin_upper": 0.6000000000000001,
+          "count": 0,
+          "positive_count": 0,
+          "mean_predicted": null,
+          "observed_frequency": null
+        },
+        {
+          "bin_index": 6,
+          "bin_lower": 0.6000000000000001,
+          "bin_upper": 0.7000000000000001,
+          "count": 0,
+          "positive_count": 0,
+          "mean_predicted": null,
+          "observed_frequency": null
+        },
+        {
+          "bin_index": 7,
+          "bin_lower": 0.7000000000000001,
+          "bin_upper": 0.8,
+          "count": 0,
+          "positive_count": 0,
+          "mean_predicted": null,
+          "observed_frequency": null
+        },
+        {
+          "bin_index": 8,
+          "bin_lower": 0.8,
+          "bin_upper": 0.9,
+          "count": 0,
+          "positive_count": 0,
+          "mean_predicted": null,
+          "observed_frequency": null
+        },
+        {
+          "bin_index": 9,
+          "bin_lower": 0.9,
+          "bin_upper": 1.0,
+          "count": 0,
+          "positive_count": 0,
+          "mean_predicted": null,
+          "observed_frequency": null
+        }
+      ]
+    },
+    "logistic_regression": {
+      "n_samples": 118668,
+      "n_positives": 2578,
+      "bin_strategy": "uniform",
+      "n_bins": 10,
+      "brier_before": 0.17239043914523766,
+      "brier_after": 0.020401391641140253,
+      "brier_delta": -0.15198904750409742,
+      "ece_before": 0.33651226941267054,
+      "ece_after": 0.001677693684304215,
+      "bins_before": [
+        {
+          "bin_index": 0,
+          "bin_lower": 0.0,
+          "bin_upper": 0.1,
+          "count": 9976,
+          "positive_count": 34,
+          "mean_predicted": 0.06939066194766415,
+          "observed_frequency": 0.003408179631114675
+        },
+        {
+          "bin_index": 1,
+          "bin_lower": 0.1,
+          "bin_upper": 0.2,
+          "count": 24202,
+          "positive_count": 102,
+          "mean_predicted": 0.1509901492312991,
+          "observed_frequency": 0.0042145277249814065
+        },
+        {
+          "bin_index": 2,
+          "bin_lower": 0.2,
+          "bin_upper": 0.30000000000000004,
+          "count": 22301,
+          "positive_count": 177,
+          "mean_predicted": 0.24831723247682969,
+          "observed_frequency": 0.007936863817766019
+        },
+        {
+          "bin_index": 3,
+          "bin_lower": 0.30000000000000004,
+          "bin_upper": 0.4,
+          "count": 19802,
+          "positive_count": 217,
+          "mean_predicted": 0.34689849171076,
+          "observed_frequency": 0.010958489041510958
+        },
+        {
+          "bin_index": 4,
+          "bin_lower": 0.4,
+          "bin_upper": 0.5,
+          "count": 13709,
+          "positive_count": 283,
+          "mean_predicted": 0.44741625484901487,
+          "observed_frequency": 0.020643372966664235
+        },
+        {
+          "bin_index": 5,
+          "bin_lower": 0.5,
+          "bin_upper": 0.6000000000000001,
+          "count": 9857,
+          "positive_count": 293,
+          "mean_predicted": 0.5475533705513979,
+          "observed_frequency": 0.02972506847925332
+        },
+        {
+          "bin_index": 6,
+          "bin_lower": 0.6000000000000001,
+          "bin_upper": 0.7000000000000001,
+          "count": 7210,
+          "positive_count": 311,
+          "mean_predicted": 0.6474385355709249,
+          "observed_frequency": 0.04313453536754508
+        },
+        {
+          "bin_index": 7,
+          "bin_lower": 0.7000000000000001,
+          "bin_upper": 0.8,
+          "count": 5208,
+          "positive_count": 370,
+          "mean_predicted": 0.7471886694226023,
+          "observed_frequency": 0.07104454685099847
+        },
+        {
+          "bin_index": 8,
+          "bin_lower": 0.8,
+          "bin_upper": 0.9,
+          "count": 3898,
+          "positive_count": 408,
+          "mean_predicted": 0.8469491258988877,
+          "observed_frequency": 0.10466906105695228
+        },
+        {
+          "bin_index": 9,
+          "bin_lower": 0.9,
+          "bin_upper": 1.0,
+          "count": 2505,
+          "positive_count": 383,
+          "mean_predicted": 0.9445371182560165,
+          "observed_frequency": 0.1528942115768463
+        }
+      ],
+      "bins_after": [
+        {
+          "bin_index": 0,
+          "bin_lower": 0.0,
+          "bin_upper": 0.1,
+          "count": 116013,
+          "positive_count": 2182,
+          "mean_predicted": 0.017774530213534097,
+          "observed_frequency": 0.018808237007921527
+        },
+        {
+          "bin_index": 1,
+          "bin_lower": 0.1,
+          "bin_upper": 0.2,
+          "count": 1919,
+          "positive_count": 241,
+          "mean_predicted": 0.13495574029495117,
+          "observed_frequency": 0.1255862428348098
+        },
+        {
+          "bin_index": 2,
+          "bin_lower": 0.2,
+          "bin_upper": 0.30000000000000004,
+          "count": 474,
+          "positive_count": 73,
+          "mean_predicted": 0.24058337076985026,
+          "observed_frequency": 0.1540084388185654
+        },
+        {
+          "bin_index": 3,
+          "bin_lower": 0.30000000000000004,
+          "bin_upper": 0.4,
+          "count": 171,
+          "positive_count": 43,
+          "mean_predicted": 0.35079152214374726,
+          "observed_frequency": 0.25146198830409355
+        },
+        {
+          "bin_index": 4,
+          "bin_lower": 0.4,
+          "bin_upper": 0.5,
+          "count": 78,
+          "positive_count": 33,
+          "mean_predicted": 0.4381977063633167,
+          "observed_frequency": 0.4230769230769231
+        },
+        {
+          "bin_index": 5,
+          "bin_lower": 0.5,
+          "bin_upper": 0.6000000000000001,
+          "count": 8,
+          "positive_count": 3,
+          "mean_predicted": 0.5337187904912655,
+          "observed_frequency": 0.375
+        },
+        {
+          "bin_index": 6,
+          "bin_lower": 0.6000000000000001,
+          "bin_upper": 0.7000000000000001,
+          "count": 4,
+          "positive_count": 2,
+          "mean_predicted": 0.6158897328034317,
+          "observed_frequency": 0.5
+        },
+        {
+          "bin_index": 7,
+          "bin_lower": 0.7000000000000001,
+          "bin_upper": 0.8,
+          "count": 1,
+          "positive_count": 1,
+          "mean_predicted": 0.7495362172399801,
+          "observed_frequency": 1.0
+        },
+        {
+          "bin_index": 8,
+          "bin_lower": 0.8,
+          "bin_upper": 0.9,
+          "count": 0,
+          "positive_count": 0,
+          "mean_predicted": null,
+          "observed_frequency": null
+        },
+        {
+          "bin_index": 9,
+          "bin_lower": 0.9,
+          "bin_upper": 1.0,
+          "count": 0,
+          "positive_count": 0,
+          "mean_predicted": null,
+          "observed_frequency": null
+        }
+      ]
+    },
+    "random_forest": {
+      "n_samples": 118668,
+      "n_positives": 2578,
+      "bin_strategy": "uniform",
+      "n_bins": 10,
+      "brier_before": 0.13707656083773717,
+      "brier_after": 0.020055913220581232,
+      "brier_delta": -0.11702064761715594,
+      "ece_before": 0.30963369561712295,
+      "ece_after": 0.0006354276503716076,
+      "bins_before": [
+        {
+          "bin_index": 0,
+          "bin_lower": 0.0,
+          "bin_upper": 0.1,
+          "count": 98,
+          "positive_count": 0,
+          "mean_predicted": 0.09826784418979258,
+          "observed_frequency": 0.0
+        },
+        {
+          "bin_index": 1,
+          "bin_lower": 0.1,
+          "bin_upper": 0.2,
+          "count": 33424,
+          "positive_count": 79,
+          "mean_predicted": 0.1461011373419319,
+          "observed_frequency": 0.0023635710866443276
+        },
+        {
+          "bin_index": 2,
+          "bin_lower": 0.2,
+          "bin_upper": 0.30000000000000004,
+          "count": 23038,
+          "positive_count": 159,
+          "mean_predicted": 0.25008595445602816,
+          "observed_frequency": 0.006901640767427728
+        },
+        {
+          "bin_index": 3,
+          "bin_lower": 0.30000000000000004,
+          "bin_upper": 0.4,
+          "count": 25493,
+          "positive_count": 406,
+          "mean_predicted": 0.3468070158215582,
+          "observed_frequency": 0.01592594045424234
+        },
+        {
+          "bin_index": 4,
+          "bin_lower": 0.4,
+          "bin_upper": 0.5,
+          "count": 18509,
+          "positive_count": 412,
+          "mean_predicted": 0.4464368123518015,
+          "observed_frequency": 0.022259441352855368
+        },
+        {
+          "bin_index": 5,
+          "bin_lower": 0.5,
+          "bin_upper": 0.6000000000000001,
+          "count": 9481,
+          "positive_count": 394,
+          "mean_predicted": 0.5407192978534254,
+          "observed_frequency": 0.04155679780613859
+        },
+        {
+          "bin_index": 6,
+          "bin_lower": 0.6000000000000001,
+          "bin_upper": 0.7000000000000001,
+          "count": 2793,
+          "positive_count": 236,
+          "mean_predicted": 0.6394370436093525,
+          "observed_frequency": 0.08449695667740781
+        },
+        {
+          "bin_index": 7,
+          "bin_lower": 0.7000000000000001,
+          "bin_upper": 0.8,
+          "count": 2850,
+          "positive_count": 352,
+          "mean_predicted": 0.7580535459905341,
+          "observed_frequency": 0.12350877192982457
+        },
+        {
+          "bin_index": 8,
+          "bin_lower": 0.8,
+          "bin_upper": 0.9,
+          "count": 2977,
+          "positive_count": 536,
+          "mean_predicted": 0.8348998055118787,
+          "observed_frequency": 0.18004702720859925
+        },
+        {
+          "bin_index": 9,
+          "bin_lower": 0.9,
+          "bin_upper": 1.0,
+          "count": 5,
+          "positive_count": 4,
+          "mean_predicted": 0.9019284995645241,
+          "observed_frequency": 0.8
+        }
+      ],
+      "bins_after": [
+        {
+          "bin_index": 0,
+          "bin_lower": 0.0,
+          "bin_upper": 0.1,
+          "count": 113011,
+          "positive_count": 1707,
+          "mean_predicted": 0.015284274030610848,
+          "observed_frequency": 0.015104724318871615
+        },
+        {
+          "bin_index": 1,
+          "bin_lower": 0.1,
+          "bin_upper": 0.2,
+          "count": 4905,
+          "positive_count": 700,
+          "mean_predicted": 0.15177793456331404,
+          "observed_frequency": 0.14271151885830785
+        },
+        {
+          "bin_index": 2,
+          "bin_lower": 0.2,
+          "bin_upper": 0.30000000000000004,
+          "count": 752,
+          "positive_count": 171,
+          "mean_predicted": 0.21324060251611682,
+          "observed_frequency": 0.22739361702127658
+        },
+        {
+          "bin_index": 3,
+          "bin_lower": 0.30000000000000004,
+          "bin_upper": 0.4,
+          "count": 0,
+          "positive_count": 0,
+          "mean_predicted": null,
+          "observed_frequency": null
+        },
+        {
+          "bin_index": 4,
+          "bin_lower": 0.4,
+          "bin_upper": 0.5,
+          "count": 0,
+          "positive_count": 0,
+          "mean_predicted": null,
+          "observed_frequency": null
+        },
+        {
+          "bin_index": 5,
+          "bin_lower": 0.5,
+          "bin_upper": 0.6000000000000001,
+          "count": 0,
+          "positive_count": 0,
+          "mean_predicted": null,
+          "observed_frequency": null
+        },
+        {
+          "bin_index": 6,
+          "bin_lower": 0.6000000000000001,
+          "bin_upper": 0.7000000000000001,
+          "count": 0,
+          "positive_count": 0,
+          "mean_predicted": null,
+          "observed_frequency": null
+        },
+        {
+          "bin_index": 7,
+          "bin_lower": 0.7000000000000001,
+          "bin_upper": 0.8,
+          "count": 0,
+          "positive_count": 0,
+          "mean_predicted": null,
+          "observed_frequency": null
+        },
+        {
+          "bin_index": 8,
+          "bin_lower": 0.8,
+          "bin_upper": 0.9,
+          "count": 0,
+          "positive_count": 0,
+          "mean_predicted": null,
+          "observed_frequency": null
+        },
+        {
+          "bin_index": 9,
+          "bin_lower": 0.9,
+          "bin_upper": 1.0,
+          "count": 0,
+          "positive_count": 0,
+          "mean_predicted": null,
+          "observed_frequency": null
+        }
+      ]
+    },
+    "hist_gradient_boosting": {
+      "n_samples": 118668,
+      "n_positives": 2578,
+      "bin_strategy": "uniform",
+      "n_bins": 10,
+      "brier_before": 0.15237756827699372,
+      "brier_after": 0.01984032830587607,
+      "brier_delta": -0.13253723997111766,
+      "ece_before": 0.313392106397268,
+      "ece_after": 0.0012581930872382543,
+      "bins_before": [
+        {
+          "bin_index": 0,
+          "bin_lower": 0.0,
+          "bin_upper": 0.1,
+          "count": 14612,
+          "positive_count": 20,
+          "mean_predicted": 0.07230778109251168,
+          "observed_frequency": 0.001368738023542294
+        },
+        {
+          "bin_index": 1,
+          "bin_lower": 0.1,
+          "bin_upper": 0.2,
+          "count": 25127,
+          "positive_count": 82,
+          "mean_predicted": 0.14648946166359275,
+          "observed_frequency": 0.0032634218171687826
+        },
+        {
+          "bin_index": 2,
+          "bin_lower": 0.2,
+          "bin_upper": 0.30000000000000004,
+          "count": 19515,
+          "positive_count": 116,
+          "mean_predicted": 0.24968560366919004,
+          "observed_frequency": 0.005944145529080195
+        },
+        {
+          "bin_index": 3,
+          "bin_lower": 0.30000000000000004,
+          "bin_upper": 0.4,
+          "count": 19648,
+          "positive_count": 244,
+          "mean_predicted": 0.34939343900418907,
+          "observed_frequency": 0.0124185667752443
+        },
+        {
+          "bin_index": 4,
+          "bin_lower": 0.4,
+          "bin_upper": 0.5,
+          "count": 14380,
+          "positive_count": 343,
+          "mean_predicted": 0.44719937916397295,
+          "observed_frequency": 0.023852573018080667
+        },
+        {
+          "bin_index": 5,
+          "bin_lower": 0.5,
+          "bin_upper": 0.6000000000000001,
+          "count": 10339,
+          "positive_count": 303,
+          "mean_predicted": 0.5471367744740901,
+          "observed_frequency": 0.029306509333591257
+        },
+        {
+          "bin_index": 6,
+          "bin_lower": 0.6000000000000001,
+          "bin_upper": 0.7000000000000001,
+          "count": 6039,
+          "positive_count": 288,
+          "mean_predicted": 0.6445987888498304,
+          "observed_frequency": 0.04769001490312966
+        },
+        {
+          "bin_index": 7,
+          "bin_lower": 0.7000000000000001,
+          "bin_upper": 0.8,
+          "count": 3382,
+          "positive_count": 262,
+          "mean_predicted": 0.7489453868733805,
+          "observed_frequency": 0.07746895328208162
+        },
+        {
+          "bin_index": 8,
+          "bin_lower": 0.8,
+          "bin_upper": 0.9,
+          "count": 5445,
+          "positive_count": 851,
+          "mean_predicted": 0.8475959380264313,
+          "observed_frequency": 0.15629017447199264
+        },
+        {
+          "bin_index": 9,
+          "bin_lower": 0.9,
+          "bin_upper": 1.0,
+          "count": 181,
+          "positive_count": 69,
+          "mean_predicted": 0.907824230708324,
+          "observed_frequency": 0.3812154696132597
+        }
+      ],
+      "bins_after": [
+        {
+          "bin_index": 0,
+          "bin_lower": 0.0,
+          "bin_upper": 0.1,
+          "count": 112488,
+          "positive_count": 1610,
+          "mean_predicted": 0.014970013043704539,
+          "observed_frequency": 0.014312637792475642
+        },
+        {
+          "bin_index": 1,
+          "bin_lower": 0.1,
+          "bin_upper": 0.2,
+          "count": 5436,
+          "positive_count": 755,
+          "mean_predicted": 0.14404022661588847,
+          "observed_frequency": 0.1388888888888889
+        },
+        {
+          "bin_index": 2,
+          "bin_lower": 0.2,
+          "bin_upper": 0.30000000000000004,
+          "count": 738,
+          "positive_count": 207,
+          "mean_predicted": 0.22186899296322318,
+          "observed_frequency": 0.2804878048780488
+        },
+        {
+          "bin_index": 3,
+          "bin_lower": 0.30000000000000004,
+          "bin_upper": 0.4,
+          "count": 6,
+          "positive_count": 6,
+          "mean_predicted": 0.3171541768263377,
+          "observed_frequency": 1.0
+        },
+        {
+          "bin_index": 4,
+          "bin_lower": 0.4,
+          "bin_upper": 0.5,
+          "count": 0,
+          "positive_count": 0,
+          "mean_predicted": null,
+          "observed_frequency": null
+        },
+        {
+          "bin_index": 5,
+          "bin_lower": 0.5,
+          "bin_upper": 0.6000000000000001,
+          "count": 0,
+          "positive_count": 0,
+          "mean_predicted": null,
+          "observed_frequency": null
+        },
+        {
+          "bin_index": 6,
+          "bin_lower": 0.6000000000000001,
+          "bin_upper": 0.7000000000000001,
+          "count": 0,
+          "positive_count": 0,
+          "mean_predicted": null,
+          "observed_frequency": null
+        },
+        {
+          "bin_index": 7,
+          "bin_lower": 0.7000000000000001,
+          "bin_upper": 0.8,
+          "count": 0,
+          "positive_count": 0,
+          "mean_predicted": null,
+          "observed_frequency": null
+        },
+        {
+          "bin_index": 8,
+          "bin_lower": 0.8,
+          "bin_upper": 0.9,
+          "count": 0,
+          "positive_count": 0,
+          "mean_predicted": null,
+          "observed_frequency": null
+        },
+        {
+          "bin_index": 9,
+          "bin_lower": 0.9,
+          "bin_upper": 1.0,
+          "count": 0,
+          "positive_count": 0,
+          "mean_predicted": null,
+          "observed_frequency": null
+        }
+      ]
+    }
+  },
+  "reference_baselines": {
+    "sirs": {
+      "patients": 3051,
+      "hours": 118668,
+      "positive_hour_fraction": 0.02172447500589881,
+      "average_precision": 0.03173563129741494,
+      "auroc": 0.61540638262454,
+      "brier_score": null,
+      "normalized_hourly_utility": 0.01790675978921388,
+      "alert_events": 562,
+      "false_alert_events_nonseptic": 423,
+      "nonseptic_patient_days": 4284.5,
+      "false_alert_events_per_nonseptic_patient_day": 0.09872797292566227,
+      "septic_patients": 268,
+      "eligible_septic_patients_for_lead_time": 244,
+      "left_censored_septic_patients": 24,
+      "early_detection_recall": 0.10245901639344263,
+      "median_inferred_lead_hours": 7.0,
+      "threshold": 1.0,
+      "utility_standard_error": 0.007265262076832032,
+      "utility_ci_low": 0.0034342198485406714,
+      "utility_ci_high": 0.033115139545372735
+    }
+  }
+}
