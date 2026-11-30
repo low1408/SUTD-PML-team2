@@ -13,6 +13,7 @@ No patient or stay identifier and no hour is kept, so the table can be stored an
 import pandas as pd
 
 from ..data import DYNAMIC
+from ..data.schema import MAX_WARNINGS, REVIEW_LIMITS, WARNINGS_PER_COLUMN
 
 NUMERIC = ["probability", "input_warnings"]
 FLAGS = ["above_threshold", "new_alert"]
@@ -20,11 +21,30 @@ MISSING = [f"missing_{name}" for name in DYNAMIC]
 COLUMNS = NUMERIC + FLAGS + MISSING
 
 
+def range_warning_counts(scored: pd.DataFrame) -> pd.Series:
+    """How many range warnings the live scoring path would report for each hour of a stay.
+
+    The service counts, on the stay's hours up to the one just scored, the readings outside ``REVIEW_LIMITS``: at most
+    ``WARNINGS_PER_COLUMN`` per column and ``MAX_WARNINGS`` in all (``range_problems``). This is the same count for every
+    hour at once. Rows are one stay in time order, or several stays told apart by ``patient_id`` when that column is
+    present. Only the count leaves this function, never a value or an identifier.
+    """
+    stay = scored["patient_id"] if "patient_id" in scored else pd.Series(0, index=scored.index)
+    total = pd.Series(0, index=scored.index, dtype=int)
+    for name, (low, high) in REVIEW_LIMITS.items():
+        if name not in scored:
+            continue
+        values = pd.to_numeric(scored[name], errors="coerce")
+        odd = (values.notna() & ((values < low) | (values > high))).astype(int)
+        total += odd.groupby(stay, sort=False).cumsum().clip(upper=WARNINGS_PER_COLUMN)
+    return total.clip(upper=MAX_WARNINGS)
+
+
 def reference_frame(scored: pd.DataFrame) -> pd.DataFrame:
     """From ``score_patients(bundle, patients, DYNAMIC)``: one row per scored stay hour."""
     out = pd.DataFrame({
         "probability": scored["probability"].astype(float),
-        "input_warnings": 0.0,   # the batch path has no range warnings; the live path reports its own count
+        "input_warnings": range_warning_counts(scored).astype(float).to_numpy(),
         "above_threshold": scored["hourly_positive"].astype(int),
         "new_alert": scored["alert_event"].astype(int),
     })

@@ -35,7 +35,7 @@
       "normalized_hourly_utility": 0.2549363828678284,
       "alert_events": 8948,
       "false_alert_events_nonseptic": 4058,
-      "nonseptic_patient_days": 28939.<aws-account>,
+      "nonseptic_patient_days": 28939.541666666668,
       "false_alert_events_per_nonseptic_patient_day": 0.14022336796971846,
       "septic_patients": 1142,
       "eligible_septic_patients_for_lead_time": 906,
