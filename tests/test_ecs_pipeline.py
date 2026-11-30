@@ -115,6 +115,14 @@ class EcsPipelineTests(unittest.TestCase):
             self.assertIn("ECS.AmazonECSException", retry["ErrorEquals"])
             self.assertLessEqual(retry["MaxAttempts"], 3)
 
+    def test_train_has_room_for_the_four_models_in_a_row(self):
+        # The four candidates train one after another on the full data; 3600 s stopped a real run during the last model.
+        template = load("pipeline-ecs.yaml")
+        parameter = template["Parameters"]["TrainTimeoutSeconds"]
+        self.assertGreaterEqual(parameter["Default"], 10800)
+        self.assertEqual(machine()["States"]["Train"]["TimeoutSeconds"], "TrainTimeoutSeconds")   # the !Ref, read as its name
+        self.assertGreaterEqual(machine()["States"]["Tune"]["TimeoutSeconds"], 10800)
+
     def test_tasks_get_a_public_ip_only_because_the_vpc_has_no_nat(self):
         network = machine()["States"]["Tune"]["Parameters"]["NetworkConfiguration"]["AwsvpcConfiguration"]
         self.assertEqual(network["AssignPublicIp"], "ENABLED")
