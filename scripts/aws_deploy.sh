@@ -532,7 +532,7 @@ ensure_live_serves_model() {
   local expected alias_arn function live latest version deployment
   expected="$(cat "$STATE/model_sha256")"
   alias_arn="$(output LiveAliasArn)"
-  [ -n "$alias_arn" ] || return 0
+  [ -n "$alias_arn" ] || fail "the stack has no LiveAliasArn output, so the live alias cannot be checked; update the stack first"
   function="$(printf '%s' "$alias_arn" | cut -d: -f7)"
   latest="$(aws lambda get-function-configuration --function-name "$function" --query 'Environment.Variables.MODEL_SHA256' --output text)"
   [ "$latest" = "$expected" ] || fail "the stack update did not put model ${expected:0:12} on $function (it has ${latest:0:12}); read the update's events"

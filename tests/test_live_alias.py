@@ -100,6 +100,19 @@ class EnsureLiveTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("serves model e9a379215aa5, not c08ec6522f21", result.stderr)
 
+    def test_a_stack_without_the_alias_output_fails_instead_of_passing_unchecked(self):
+        result, calls = run("ensure-live", alias_arn="")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("no LiveAliasArn output", result.stderr)
+        self.assertNotIn("update-alias", calls)
+
+    def test_the_root_stack_exposes_the_alias_for_the_script(self):
+        root = (ROOT / "infra" / "cloudformation" / "root.yaml").read_text(encoding="utf-8")
+        outputs = root[root.index("\nOutputs:"):]
+        block = outputs[outputs.index("  LiveAliasArn:"):].split("\n  ApiBaseUrl:")[0]
+        self.assertIn("Condition: UseLambda", block)
+        self.assertIn("!GetAtt Serverless.Outputs.LiveAliasArn", block)
+
     def test_fargate_serving_has_no_alias_to_check(self):
         result, calls = run("ensure-live", serving_mode="fargate")
         self.assertEqual(result.returncode, 0, result.stderr)
