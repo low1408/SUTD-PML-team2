@@ -1,0 +1,250 @@
+{
+  "drifted_columns": 13.0,
+  "drifted_share": 0.34210526315789475,
+  "columns": {
+    "probability": {
+      "value": 0.25449551864100733,
+      "method": "Wasserstein distance (normed)",
+      "threshold": 0.1,
+      "drifted": true
+    },
+    "input_warnings": {
+      "value": 0.12591578868646447,
+      "method": "Jensen-Shannon distance",
+      "threshold": 0.1,
+      "drifted": true
+    },
+    "above_threshold": {
+      "value": 0.032682350795794124,
+      "method": "Jensen-Shannon distance",
+      "threshold": 0.1,
+      "drifted": false
+    },
+    "new_alert": {
+      "value": 0.0019872540131262066,
+      "method": "Jensen-Shannon distance",
+      "threshold": 0.1,
+      "drifted": false
+    },
+    "missing_HR": {
+      "value": 0.08144286235703721,
+      "method": "Jensen-Shannon distance",
+      "threshold": 0.1,
+      "drifted": false
+    },
+    "missing_O2Sat": {
+      "value": 0.05324663712381685,
+      "method": "Jensen-Shannon distance",
+      "threshold": 0.1,
+      "drifted": false
+    },
+    "missing_Temp": {
+      "value": 0.02204761064683881,
+      "method": "Jensen-Shannon distance",
+      "threshold": 0.1,
+      "drifted": false
+    },
+    "missing_SBP": {
+      "value": 0.015833553193358395,
+      "method": "Jensen-Shannon distance",
+      "threshold": 0.1,
+      "drifted": false
+    },
+    "missing_MAP": {
+      "value": 0.08735960575107746,
+      "method": "Jensen-Shannon distance",
+      "threshold": 0.1,
+      "drifted": false
+    },
+    "missing_DBP": {
+      "value": 0.2379649740709965,
+      "method": "Jensen-Shannon distance",
+      "threshold": 0.1,
+      "drifted": true
+    },
+    "missing_Resp": {
+      "value": 0.13809958984713283,
+      "method": "Jensen-Shannon distance",
+      "threshold": 0.1,
+      "drifted": true
+    },
+    "missing_EtCO2": {
+      "value": 0.10536697618125662,
+      "method": "Jensen-Shannon distance",
+      "threshold": 0.1,
+      "drifted": true
+    },
+    "missing_BaseExcess": {
+      "value": 0.17106820187376656,
+      "method": "Jensen-Shannon distance",
+      "threshold": 0.1,
+      "drifted": true
+    },
+    "missing_HCO3": {
+      "value": 0.15076748699097692,
+      "method": "Jensen-Shannon distance",
+      "threshold": 0.1,
+      "drifted": true
+    },
+    "missing_FiO2": {
+      "value": 0.19016297435780924,
+      "method": "Jensen-Shannon distance",
+      "threshold": 0.1,
+      "drifted": true
+    },
+    "missing_pH": {
+      "value": 0.16599874232425524,
+      "method": "Jensen-Shannon distance",
+      "threshold": 0.1,
+      "drifted": true
+    },
+    "missing_PaCO2": {
+      "value": 0.1377670541199588,
+      "method": "Jensen-Shannon distance",
+      "threshold": 0.1,
+      "drifted": true
+    },
+    "missing_SaO2": {
+      "value": 0.08834364491061578,
+      "method": "Jensen-Shannon distance",
+      "threshold": 0.1,
+      "drifted": false
+    },
+    "missing_AST": {
+      "value": 0.035263310269579747,
+      "method": "Jensen-Shannon distance",
+      "threshold": 0.1,
+      "drifted": false
+    },
+    "missing_BUN": {
+      "value": 0.09880625030614232,
+      "method": "Jensen-Shannon distance",
+      "threshold": 0.1,
+      "drifted": false
+    },
+    "missing_Alkalinephos": {
+      "value": 0.033654247455979745,
+      "method": "Jensen-Shannon distance",
+      "threshold": 0.1,
+      "drifted": false
+    },
+    "missing_Calcium": {
+      "value": 0.05300037172675879,
+      "method": "Jensen-Shannon distance",
+      "threshold": 0.1,
+      "drifted": false
+    },
+    "missing_Chloride": {
+      "value": 0.15410019266920943,
+      "method": "Jensen-Shannon distance",
+      "threshold": 0.1,
+      "drifted": true
+    },
+    "missing_Creatinine": {
+      "value": 0.079668347252769,
+      "method": "Jensen-Shannon distance",
+      "threshold": 0.1,
+      "drifted": false
+    },
+    "missing_Bilirubin_direct": {
+      "value": 0.022677933001958514,
+      "method": "Jensen-Shannon distance",
+      "threshold": 0.1,
+      "drifted": false
+    },
+    "missing_Glucose": {
+      "value": 0.06899887624670366,
+      "method": "Jensen-Shannon distance",
+      "threshold": 0.1,
+      "drifted": false
+    },
+    "missing_Lactate": {
+      "value": 0.07927323335317339,
+      "method": "Jensen-Shannon distance",
+      "threshold": 0.1,
+      "drifted": false
+    },
+    "missing_Magnesium": {
+      "value": 0.07169665765341245,
+      "method": "Jensen-Shannon distance",
+      "threshold": 0.1,
+      "drifted": false
+    },
+    "missing_Phosphate": {
+      "value": 0.08141564842552343,
+      "method": "Jensen-Shannon distance",
+      "threshold": 0.1,
+      "drifted": false
+    },
+    "missing_Potassium": {
+      "value": 0.09814551318738918,
+      "method": "Jensen-Shannon distance",
+      "threshold": 0.1,
+      "drifted": false
+    },
+    "missing_Bilirubin_total": {
+      "value": 0.026388778384475228,
+      "method": "Jensen-Shannon distance",
+      "threshold": 0.1,
+      "drifted": false
+    },
+    "missing_TroponinI": {
+      "value": 0.033302746868713394,
+      "method": "Jensen-Shannon distance",
+      "threshold": 0.1,
+      "drifted": false
+    },
+    "missing_Hct": {
+      "value": 0.12851087879988377,
+      "method": "Jensen-Shannon distance",
+      "threshold": 0.1,
+      "drifted": true
+    },
+    "missing_Hgb": {
+      "value": 0.09866195741358944,
+      "method": "Jensen-Shannon distance",
+      "threshold": 0.1,
+      "drifted": false
+    },
+    "missing_PTT": {
+      "value": 0.11848593006403789,
+      "method": "Jensen-Shannon distance",
+      "threshold": 0.1,
+      "drifted": true
+    },
+    "missing_WBC": {
+      "value": 0.09819461008307812,
+      "method": "Jensen-Shannon distance",
+      "threshold": 0.1,
+      "drifted": false
+    },
+    "missing_Fibrinogen": {
+      "value": 0.0324030730847166,
+      "method": "Jensen-Shannon distance",
+      "threshold": 0.1,
+      "drifted": false
+    },
+    "missing_Platelets": {
+      "value": 0.0851321703635733,
+      "method": "Jensen-Shannon distance",
+      "threshold": 0.1,
+      "drifted": false
+    }
+  },
+  "rows": {
+    "reference": 118668,
+    "current": 600
+  },
+  "alert_rate": {
+    "reference": 0.017586881046280377,
+    "current": 0.018333333333333333,
+    "ratio": 1.0424436990896024
+  },
+  "score_drift": {
+    "value": 0.25449551864100733,
+    "method": "Wasserstein distance (normed)",
+    "threshold": 0.1,
+    "drifted": true
+  },
+  "bundle": "c08ec6522f21"
+}
