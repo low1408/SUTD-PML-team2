@@ -41,6 +41,13 @@ Parameters:
     Default: "true"
     AllowedValues: ["true", "false"]
     Description: Run the tune and train steps on Fargate Spot (cheaper; a step restarts if AWS reclaims the capacity).
+  TrainTimeoutSeconds:
+    Type: Number
+    Default: 10800
+    MinValue: 600
+    Description: >-
+      How long one Train attempt may run before the step is stopped (default 3 hours, as for Tune). The four candidate
+      models are trained one after another on the full data, which took more than the earlier one hour.
   ApprovalTimeoutSeconds:
     Type: Number
     Default: 604800
@@ -343,7 +350,7 @@ Resources:
                 IntervalSeconds: 20
                 MaxAttempts: 2
                 BackoffRate: 2
-            TimeoutSeconds: 3600
+            TimeoutSeconds: !Ref TrainTimeoutSeconds
             Parameters:
               Cluster: ${ClusterArn}
               TaskDefinition.$: $.taskdef.TaskDefinition.TaskDefinitionArn
