@@ -34,6 +34,22 @@ does not score the test splits at all, so selection runs can only hold
 validation numbers. The run also logs `manifest.json` (versions, hashes and
 validation metrics of the selected bundle).
 
+## What else a run records (lineage and observability)
+
+| Where | What was added |
+|---|---|
+| Datasets column, every `tune`, `train` and `evaluate` run | The split, its stay and hour counts, the data mode and the hashes of the source Parquet and `splits.csv`. The dataset behind each entry is a one-row summary table, never patient rows. `tune` lists `train`; `train` lists `train`, `calibration` and `validation`; `evaluate` lists `internal_test+external_test`. |
+| Selection run, Charts tab | Step metrics `validation_sweep.utility`, `validation_sweep.early_detection_recall` and `validation_sweep.false_alert_events_per_nonseptic_patient_day`, one point per threshold (step = threshold x 100), so the operating-point trade-off is a curve. The same numbers are in the artifact `validation_threshold_sweep.csv`. |
+| Selection run, artifacts | `feature_importance.csv` (grouped permutation importance, measurement groups only). |
+| Evaluation run (`sepsis-warning-evaluation`) | Hourly precision, recall, F1, specificity and accuracy under `internal_test.*` and `external_test.*`, beside utility, AUROC, AP, Brier and the alert metrics. Artifact `evaluation_metrics.json` (aggregates only). Tags: `model_version`, `model_uri`, `bundle_sha256`, `selection_run_id`, and `pipeline_run` when the model came from the cloud pipeline. |
+| Experiments | Each project experiment has a description saying which split it may hold. A description a person wrote is never replaced. |
+| Registered model `sepsis-warning` | A description and scope tags (`scope`, `model_family`, `feature_count`, `feature_causality`, `target`), set only when blank. Each version has a signature (input and output schema) and a made-up input example: two hours with every measurement missing. |
+| `model-report --mlflow-uri` | Attaches the aggregate tables and figures (`metrics_table`, `subgroup_table`, `feature_importance.md`, `fig_pr_curves.png`, `fig_calibration.png`, `fig_feature_importance.png`) to the selection run, and `test_metrics_table` to the evaluation run when `--evaluation` is given. Both folders must have been logged with `--mlflow-uri` first. `fig_failure_examples.png` shows individual stays and is never attached. |
+| `sepsis-warning-monitoring` | The Evidently report job logs the aggregate drift numbers (rows, drifted share, score drift, alert-rate ratio, bundle hash) when `--mlflow-uri` or `MLFLOW_TRACKING_URI` is set. |
+
+The signature is enforced by MLflow's own `pyfunc` loader: send `ICULOS` as whole hours (an integer column) and the
+measurements as `float64` columns (`frame[columns].astype(float)`). The scoring API does not use the pyfunc loader.
+
 ## Registry
 
 ```bash
@@ -90,7 +106,7 @@ scores = model.predict(hourly_rows)   # columns: stay_id, ICULOS and the model i
 ## On AWS: ECS-backed MLflow
 
 The current deployment runs MLflow on ECS backed by PostgreSQL. The
-**power** workflow starts and stops the MLflow service and database; this
+workflow 2 (`scale-up` and `scale-to-zero`) starts and stops the MLflow service and database; this
 avoids paying for them while idle. See the [ECS runbook](ecs-runbook.md) for
 the current components and the [workflow reference](WORKFLOWS.md) for the
 controls. AWS workflows configure the tracking URI; use the local SQLite

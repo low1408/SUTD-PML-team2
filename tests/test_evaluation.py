@@ -213,11 +213,12 @@ class FrozenEvaluationTests(TrainedRun):
 
     @unittest.skipUnless(HAVE_MLFLOW, "needs the tracking extra")
     def test_registered_version_is_tagged_and_logged_separately(self):
+        import mlflow
         from mlflow.tracking import MlflowClient
 
         from sepsis_warning.evaluation.frozen import EVALUATED_TAG, EVALUATION_EXPERIMENT
         from sepsis_warning.lifecycle.registry import MODEL_NAME, register_bundle
-        from sepsis_warning.lifecycle.tracking import SELECTION_EXPERIMENT, log_run
+        from sepsis_warning.lifecycle.tracking import NEVER_LOGGED, SELECTION_EXPERIMENT, log_run
 
         store = f"sqlite:///{self.root / 'store' / 'mlflow.db'}"
         version = register_bundle(self.run_dir, store, log_run(self.run_dir, store))
@@ -230,6 +231,62 @@ class FrozenEvaluationTests(TrainedRun):
         self.assertIn("external_test.auroc", evaluation[0].data.metrics)
         for run in client.search_runs([client.get_experiment_by_name(SELECTION_EXPERIMENT).experiment_id]):
             self.assertFalse([k for k in run.data.metrics if "_test" in k])
+
+        # Hourly confusion-matrix metrics of the model's own decisions, beside the headline metrics, for both test splits.
+        run = evaluation[0]
+        for split in ("internal_test", "external_test"):
+            hourly = summary["hourly_classification"][split]
+            for name in ("hourly_precision", "hourly_recall", "hourly_f1", "hourly_specificity", "hourly_accuracy"):
+                if hourly[name] is not None:
+                    self.assertAlmostEqual(run.data.metrics[f"{split}.{name}"], hourly[name])
+            self.assertIn(f"{split}.normalized_hourly_utility", run.data.metrics)
+            self.assertIn(f"{split}.average_precision", run.data.metrics)
+        # The aggregate summary is attached; the stay-level files are not, and neither is anything else.
+        artifacts = {item.path for item in client.list_artifacts(run.info.run_id)}
+        self.assertEqual(artifacts, {"evaluation_metrics.json"})
+        self.assertFalse(artifacts & NEVER_LOGGED)
+        logged = json.loads(Path(mlflow.artifacts.download_artifacts(
+            run_id=run.info.run_id, artifact_path="evaluation_metrics.json", dst_path=str(self.root / "dl"))).read_text())
+        self.assertEqual(logged["bundle_sha256"], summary["bundle_sha256"])
+        # Lineage: the model version, its selection run and the data (counts and hashes, one summary row).
+        self.assertEqual(run.data.tags["model_version"], str(version))
+        self.assertEqual(run.data.tags["model_uri"], f"models:/{MODEL_NAME}/{version}")
+        self.assertEqual(run.data.tags["bundle_sha256"], summary["bundle_sha256"])
+        self.assertEqual(run.data.tags["selection_run_id"], client.get_model_version(MODEL_NAME, version).run_id)
+        inputs = run.inputs.dataset_inputs
+        self.assertEqual([item.dataset.name for item in inputs], ["internal_test+external_test"])
+        tags = {tag.key: tag.value for tag in inputs[0].tags}
+        self.assertEqual(tags["mlflow.data.context"], "testing")
+        self.assertEqual(int(tags["stays"]), sum(v["patients"] for v in summary["splits"].values()))
+        self.assertEqual(int(tags["hours"]), sum(v["hours"] for v in summary["splits"].values()))
+        self.assertEqual(tags["data_mode"], "synthetic_fixture")
+
+    @unittest.skipUnless(HAVE_MLFLOW, "needs the tracking extra")
+    def test_no_stay_level_file_is_ever_logged_to_mlflow(self):
+        from mlflow.tracking import MlflowClient
+
+        from sepsis_warning.lifecycle.registry import MODEL_NAME, register_bundle
+        from sepsis_warning.lifecycle.tracking import NEVER_LOGGED, log_run
+
+        store = f"sqlite:///{self.root / 'store-private' / 'mlflow.db'}"
+        version = register_bundle(self.run_dir, store, log_run(self.run_dir, store))
+        output = self.root / "eval-private"
+        run_frozen_evaluation(data=self.data, model_uri=f"models:/{MODEL_NAME}/{version}", mlflow_uri=store, output=output)
+        # The folder holds the private files ...
+        self.assertTrue({"held_out_predictions.csv", "replay.html"} <= {p.name for p in output.iterdir()})
+        # ... and no run of any experiment has one, at any depth.
+        client = MlflowClient(tracking_uri=store, registry_uri=store)
+        seen = set()
+        for experiment in client.search_experiments():
+            for run in client.search_runs([experiment.experiment_id]):
+                stack = [""]
+                while stack:
+                    for item in client.list_artifacts(run.info.run_id, stack.pop() or None):
+                        seen.add(Path(item.path).name)
+                        if item.is_dir:
+                            stack.append(item.path)
+        self.assertTrue(seen, "the runs should have logged some aggregate files")
+        self.assertFalse(seen & NEVER_LOGGED, sorted(seen & NEVER_LOGGED))
 
 
 @unittest.skipUnless(HAVE_PANDERA, "needs the checks extra")

@@ -43,6 +43,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: ${{ inputs.environment }}
+    env:
+      ENVIRONMENT: ${{ inputs.environment }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -94,9 +96,6 @@ jobs:
 
       - name: Resolve API URL and verify deployed model
         id: api
-        env:
-          AWS_REGION: ${{ steps.target.outputs.region }}
-          ENVIRONMENT: ${{ inputs.environment }}
         run: |
           set -euo pipefail
           stack="sepsis-${ENVIRONMENT}"
@@ -133,13 +132,11 @@ jobs:
 
       - name: Run bounded Locust test
         env:
-          AWS_REGION: ${{ steps.target.outputs.region }}
           LOCUST_PAYLOADS: ${{ runner.temp }}/hospital-b.jsonl
           LOCUST_USERS: ${{ inputs.users }}
           LOCUST_SPAWN_RATE: ${{ inputs.spawn_rate }}
           LOCUST_DURATION: ${{ inputs.duration }}
           API_URL: ${{ steps.api.outputs.url }}
-          ENVIRONMENT: ${{ inputs.environment }}
           RUN_ID: ${{ github.run_id }}
           OUTPUT_DIR: ${{ runner.temp }}/locust-results
         run: |

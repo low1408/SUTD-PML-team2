@@ -59,6 +59,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: ${{ inputs.environment }}
+    env:
+      ENVIRONMENT: ${{ inputs.environment }}
     steps:
       - name: Check the inputs
         env:
@@ -90,8 +92,6 @@ jobs:
       - name: Collect the aggregate results from S3
         id: collect
         env:
-          ENVIRONMENT: ${{ inputs.environment }}
-          AWS_REGION: ${{ steps.target.outputs.region }}
           EXECUTION: ${{ inputs.execution }}
           MODEL_VERSION: ${{ inputs.model_version }}
           INCLUDE_MONITORING: ${{ inputs.include_monitoring }}

@@ -29,6 +29,7 @@ from ..data import DYNAMIC, STATIC, validate_record
 from ..data.schema import range_problems
 from ..features import build_features, select_saved_features
 from ..lifecycle.manifest import ManifestMismatch, check_runtime, code_sha256, model_code_sha256
+from ..lifecycle.tracing import traced
 from ..models.policy import apply_policy
 from ..models.scoring import BUNDLE_KEYS, file_sha256, load_bundle
 from .alert_store import LedgerConflict, ledger_events
@@ -237,6 +238,7 @@ class ScoringService:
                                   [a["hour"] for a in delivered], from_row=first)
         return events, "ledger", settle   # nothing is written until the caller settles
 
+    @traced("score_stay")
     def score(self, patient_id, hours) -> dict:
         return self._finish(self._prepare(patient_id, hours, commit=True))
 
@@ -306,6 +308,7 @@ class ScoringService:
         return result
 
 
+    @traced("predict_stays")
     def predict(self, stays) -> dict:
         """Current risk for several stays at once (a ward), one entry per stay.
 

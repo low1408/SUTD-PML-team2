@@ -27,6 +27,25 @@ on:
       days:
         description: Report only. Days of prediction log to compare
         default: "1"
+  # Called by the release workflows (the same inputs and defaults as the manual start; see the descriptions above).
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: false
+        default: dev
+      region:
+        type: string
+        required: false
+        default: environment default
+      action:
+        type: string
+        required: false
+        default: report
+      days:
+        type: string
+        required: false
+        default: "1"
 
 permissions:
   contents: read
@@ -41,6 +60,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment: ${{ inputs.environment }}
+    env:
+      ENVIRONMENT: ${{ inputs.environment }}
+      CONFIRM_PROD: ${{ inputs.environment == 'prod' && 'yes' || '' }}
+      TAG: ${{ github.sha }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -63,18 +86,12 @@ jobs:
           requirements-file: requirements/ci.txt
 
       - name: Build the images for this commit (skipped when they already exist)
-        env:
-          ENVIRONMENT: ${{ inputs.environment }}
-          AWS_REGION: ${{ steps.target.outputs.region }}
-          TAG: ${{ github.sha }}
-        run: bash scripts/aws_deploy.sh images
+        uses: ./.github/actions/build-images
+        with:
+          environment: ${{ inputs.environment }}
 
       - name: Run it as a task in the VPC
         env:
-          ENVIRONMENT: ${{ inputs.environment }}
-          CONFIRM_PROD: ${{ inputs.environment == 'prod' && 'yes' || '' }}
-          AWS_REGION: ${{ steps.target.outputs.region }}
-          TAG: ${{ github.sha }}
           ACTION: ${{ inputs.action }}
           DAYS: ${{ inputs.days }}
         run: |

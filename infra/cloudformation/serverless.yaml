@@ -71,11 +71,14 @@ Conditions:
 
 Resources:
   FunctionLogGroup:
+  # The group is kept when the stack is deleted (its logs are evidence), so its name must never be reusable: a fixed name made the
+  # next create fail with "already exists" (deploy run 1 of workflow 2). The stack's own id, new for every create, is part of the
+  # name. Lambda writes to this group because the function's LoggingConfig names it. Find it by the prefix in CloudWatch.
     Type: AWS::Logs::LogGroup
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
     Properties:
-      LogGroupName: !Sub "/aws/lambda/${EnvironmentName}-scoring"
+      LogGroupName: !Join ["", ["/aws/lambda/", !Ref EnvironmentName, "-scoring-", !Select [2, !Split ["/", !Ref "AWS::StackId"]]]]
       RetentionInDays: 30
 
   FunctionRole:
@@ -186,7 +189,9 @@ Resources:
           ALERT_TABLE: !Ref StateTableName
           ENVIRONMENT_NAME: !Ref EnvironmentName
           MPLCONFIGDIR: /tmp/matplotlib
-      # A new version for every change, including a new model (environment variables).
+      # SAM publishes a new version when a property's text changes. It does NOT notice a changed parameter value (a new model in
+      # ModelS3Uri / ModelSha256, a renamed log group), so `aws_deploy.sh serve` checks the alias afterwards (ensure-live) and
+      # moves it when the live version still holds the old model.
       AutoPublishAlias: live
       AutoPublishAliasAllProperties: true
       DeploymentPreference:

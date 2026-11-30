@@ -56,6 +56,41 @@ on:
       model_version:
         description: MLflow on ECS only. Published model version to deploy (full deploy). Empty = the newest one the pipeline published and had approved
         default: ""
+  # Called by the release workflows (the same inputs and defaults as the manual start; see the descriptions above).
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: false
+        default: dev
+      region:
+        type: string
+        required: false
+        default: environment default
+      mode:
+        type: string
+        required: false
+        default: auto
+      retrain:
+        type: string
+        required: false
+        default: auto
+      dry_run:
+        type: boolean
+        required: false
+        default: false
+      force_prepare:
+        type: boolean
+        required: false
+        default: false
+      model_version:
+        type: string
+        required: false
+        default: ""
+      model_uri:
+        type: string
+        required: false
+        default: models:/sepsis-warning@production
 
 permissions:
   contents: read
@@ -70,6 +105,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment: ${{ inputs.environment }}
+    env:
+      ENVIRONMENT: ${{ inputs.environment }}
+      CONFIRM_PROD: ${{ inputs.environment == 'prod' && 'yes' || '' }}
+      TAG: ${{ github.sha }}
+      BUDGET_EMAIL: ${{ vars.BUDGET_EMAIL }}
+      ALERT_EMAIL: ${{ vars.ALERT_EMAIL }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -85,12 +126,6 @@ jobs:
           account-id: ${{ vars.AWS_ACCOUNT_ID }}
           role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           requirements-file: requirements/training.txt
-
-      - name: Summarize target
-        env:
-          ENVIRONMENT: ${{ inputs.environment }}
-          AWS_REGION: ${{ steps.target.outputs.region }}
-        run: echo "Deploying '$ENVIRONMENT' to $AWS_REGION" >> "$GITHUB_STEP_SUMMARY"
 
       # The role's trust policy must match these claims exactly. Only the decoded claims are
       # printed, never the token. Because the job sets `environment:`, sub is
@@ -111,8 +146,6 @@ jobs:
         id: plan
         timeout-minutes: 5
         env:
-          ENVIRONMENT: ${{ inputs.environment }}
-          AWS_REGION: ${{ steps.target.outputs.region }}
           MODE: ${{ inputs.mode }}
           RETRAIN: ${{ inputs.retrain }}
           DRY_RUN: ${{ inputs.dry_run }}
@@ -121,13 +154,6 @@ jobs:
       - name: Validate the templates and preview the stack (creates nothing)
         if: steps.plan.outputs.validate == 'true'
         timeout-minutes: 20
-        env:
-          ENVIRONMENT: ${{ inputs.environment }}
-          CONFIRM_PROD: ${{ inputs.environment == 'prod' && 'yes' || '' }}
-          AWS_REGION: ${{ steps.target.outputs.region }}
-          BUDGET_EMAIL: ${{ vars.BUDGET_EMAIL }}
-          ALERT_EMAIL: ${{ vars.ALERT_EMAIL }}
-          TAG: ${{ github.sha }}
         run: bash scripts/aws_deploy.sh validate
 
       # A full deploy that was asked for must not be skipped quietly: it needs a published, approved model.
@@ -135,12 +161,6 @@ jobs:
         if: inputs.mode == 'full deploy' && !inputs.dry_run
         timeout-minutes: 5
         env:
-          ENVIRONMENT: ${{ inputs.environment }}
-          CONFIRM_PROD: ${{ inputs.environment == 'prod' && 'yes' || '' }}
-          AWS_REGION: ${{ steps.target.outputs.region }}
-          BUDGET_EMAIL: ${{ vars.BUDGET_EMAIL }}
-          ALERT_EMAIL: ${{ vars.ALERT_EMAIL }}
-          TAG: ${{ github.sha }}
           MODEL_VERSION: ${{ inputs.model_version }}
           MODEL_URI: ${{ inputs.model_uri }}
         run: bash scripts/aws_deploy.sh check-model
@@ -149,46 +169,24 @@ jobs:
         if: steps.plan.outputs.stack == 'true'
         timeout-minutes: 45
         env:
-          ENVIRONMENT: ${{ inputs.environment }}
-          CONFIRM_PROD: ${{ inputs.environment == 'prod' && 'yes' || '' }}
-          AWS_REGION: ${{ steps.target.outputs.region }}
-          BUDGET_EMAIL: ${{ vars.BUDGET_EMAIL }}
-          ALERT_EMAIL: ${{ vars.ALERT_EMAIL }}
-          TAG: ${{ github.sha }}
           MODEL_URI: ${{ inputs.model_uri }}
           IMAGES_PARALLEL: "1"
-        run: |
-          bash scripts/aws_deploy.sh stack
-          bash scripts/aws_deploy.sh images
-          # The hosted tools (MLflow on ECS) need their image, which exists only after the first stack run:
-          # this second run, a no-op when nothing changed, creates the service.
-          bash scripts/aws_deploy.sh stack
+        # With an existing stack the images are built first, so a template that changes a service's command never meets the
+        # old image (run 36). A first create runs stack, images, stack. See cmd_stack_and_images in the script.
+        run: bash scripts/aws_deploy.sh stack-and-images
 
       # Training or serving without a stack update still needs this commit's images (the images workflow may have built them already).
       - name: Images for this commit
         if: steps.plan.outputs.images == 'true' && steps.plan.outputs.stack != 'true'
         timeout-minutes: 45
-        env:
-          ENVIRONMENT: ${{ inputs.environment }}
-          CONFIRM_PROD: ${{ inputs.environment == 'prod' && 'yes' || '' }}
-          AWS_REGION: ${{ steps.target.outputs.region }}
-          BUDGET_EMAIL: ${{ vars.BUDGET_EMAIL }}
-          ALERT_EMAIL: ${{ vars.ALERT_EMAIL }}
-          TAG: ${{ github.sha }}
-          IMAGES_PARALLEL: "1"
-        run: bash scripts/aws_deploy.sh images
+        uses: ./.github/actions/build-images
+        with:
+          environment: ${{ inputs.environment }}
 
       # CloudFormation says the stack is done when the services were created; this says the tools actually work.
       - name: Wait for the hosted tools to be running and healthy
         if: steps.plan.outputs.ready == 'true'
         timeout-minutes: 20
-        env:
-          ENVIRONMENT: ${{ inputs.environment }}
-          CONFIRM_PROD: ${{ inputs.environment == 'prod' && 'yes' || '' }}
-          AWS_REGION: ${{ steps.target.outputs.region }}
-          BUDGET_EMAIL: ${{ vars.BUDGET_EMAIL }}
-          ALERT_EMAIL: ${{ vars.ALERT_EMAIL }}
-          TAG: ${{ github.sha }}
         run: bash scripts/aws_deploy.sh ready
 
       # Real data is copied once (a marker), MLflow is switched on if it is off, the pipeline is started and not followed.
@@ -198,12 +196,6 @@ jobs:
         if: steps.plan.outputs.retrain == 'true'
         timeout-minutes: 40
         env:
-          ENVIRONMENT: ${{ inputs.environment }}
-          CONFIRM_PROD: ${{ inputs.environment == 'prod' && 'yes' || '' }}
-          AWS_REGION: ${{ steps.target.outputs.region }}
-          BUDGET_EMAIL: ${{ vars.BUDGET_EMAIL }}
-          ALERT_EMAIL: ${{ vars.ALERT_EMAIL }}
-          TAG: ${{ github.sha }}
           FORCE_PREPARE: ${{ inputs.force_prepare }}
         run: |
           bash scripts/aws_deploy.sh retrain
@@ -218,12 +210,6 @@ jobs:
         if: steps.plan.outputs.serve == 'true'
         timeout-minutes: 20
         env:
-          ENVIRONMENT: ${{ inputs.environment }}
-          CONFIRM_PROD: ${{ inputs.environment == 'prod' && 'yes' || '' }}
-          AWS_REGION: ${{ steps.target.outputs.region }}
-          BUDGET_EMAIL: ${{ vars.BUDGET_EMAIL }}
-          ALERT_EMAIL: ${{ vars.ALERT_EMAIL }}
-          TAG: ${{ github.sha }}
           MODEL_VERSION: ${{ inputs.model_version }}
           MODEL_URI: ${{ inputs.model_uri }}
         run: |
@@ -233,9 +219,6 @@ jobs:
       # The canary inside the stack update already rolled back on errors; this checks the result.
       - name: Smoke test the deployed API
         if: steps.plan.outputs.serve == 'true'
-        env:
-          ENVIRONMENT: ${{ inputs.environment }}
-          AWS_REGION: ${{ steps.target.outputs.region }}
         run: |
           # The first request after a deploy loads the model and can exceed the function timeout (run 31: 502); /health is
           # tried again, which also warms the function for the /predict call that follows.
@@ -246,9 +229,6 @@ jobs:
       - name: Verify every deployed component
         if: always() && steps.plan.outputs.verify == 'true' && steps.target.outcome == 'success' && (steps.plan.outputs.serve != 'true' || steps.publish.outcome == 'success')
         env:
-          ENVIRONMENT: ${{ inputs.environment }}
-          AWS_REGION: ${{ steps.target.outputs.region }}
-          TAG: ${{ github.sha }}
           FULL: ${{ steps.plan.outputs.serve == 'true' && '--expect-model' || '' }}
         run: bash scripts/aws_deploy.sh verify ${FULL:+"$FULL"}
 
@@ -257,8 +237,6 @@ jobs:
         if: success() && steps.plan.outputs.any == 'true'
         timeout-minutes: 5
         env:
-          ENVIRONMENT: ${{ inputs.environment }}
-          AWS_REGION: ${{ steps.target.outputs.region }}
           STAGES: ${{ steps.plan.outputs.stages }}
         run: bash scripts/aws_deploy.sh record-state
 
@@ -267,13 +245,6 @@ jobs:
         if: failure() && steps.target.outcome == 'success'
         continue-on-error: true
         timeout-minutes: 5
-        env:
-          ENVIRONMENT: ${{ inputs.environment }}
-          CONFIRM_PROD: ${{ inputs.environment == 'prod' && 'yes' || '' }}
-          AWS_REGION: ${{ steps.target.outputs.region }}
-          BUDGET_EMAIL: ${{ vars.BUDGET_EMAIL }}
-          ALERT_EMAIL: ${{ vars.ALERT_EMAIL }}
-          TAG: ${{ github.sha }}
         run: bash scripts/aws_deploy.sh diagnose 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: What to do next

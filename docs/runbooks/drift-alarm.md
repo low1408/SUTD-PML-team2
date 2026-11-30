@@ -27,4 +27,4 @@ the model got worse.
    run `monitor-replay` on stays whose labels have settled.
 
 `DriftJobFailedAlarm` means the job itself failed, so nothing is being
-watched: check `/aws/lambda/<env>-drift` and the reference object.
+watched: check the log group whose name starts with `/aws/lambda/<env>-drift-` (CloudWatch, filter by that prefix) and the reference object.

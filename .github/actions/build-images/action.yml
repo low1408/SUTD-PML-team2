@@ -1,0 +1,26 @@
+name: Build and push the images for a commit
+description: >-
+  Build the lambda, training and tools images and push them to the environment's registries, tagged with the commit.
+  Images that already exist are reused. Needs AWS credentials (use it after the aws-environment action) and a deployed stack.
+inputs:
+  environment:
+    description: GitHub deployment environment (dev, staging, prod)
+    required: true
+  tag:
+    description: Commit tag for the images; the workflow's commit when empty
+    required: false
+    default: ""
+  parallel:
+    description: Build the images in parallel ("1") or one after another ("0")
+    required: false
+    default: "1"
+runs:
+  using: composite
+  steps:
+    - name: Build and push the images (already existing ones are reused)
+      shell: bash
+      env:
+        ENVIRONMENT: ${{ inputs.environment }}
+        TAG: ${{ inputs.tag || github.sha }}
+        IMAGES_PARALLEL: ${{ inputs.parallel }}
+      run: bash scripts/aws_deploy.sh images

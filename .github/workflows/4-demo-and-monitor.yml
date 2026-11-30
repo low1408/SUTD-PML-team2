@@ -1,0 +1,375 @@
+# Workflow 4: show the served model working and watch it. Sends traffic through the live API, builds the Evidently reference of the
+# served model, makes the drift report, and can run a small bounded load test.
+#
+# Pick ONE `step`; only the fields for that step are used (each field's label starts with the step it belongs to).
+#   all                (the usual one) traffic → Evidently reference → a pause for the prediction log → drift report
+#   demo-traffic       many different stays through the API, no page (fills the prediction log)
+#   demo-ward          a ward replay page for a few stays (kept in the private S3 bucket, never in the repository)
+#   monitor-reference  the Evidently reference of the served model (once per model; needs the prepared data and MLflow on)
+#   monitor-report     compare the last days of the prediction log with the reference (needs 200 or more requests)
+#   performance        a short, bounded Locust load test with temporary Hospital B payloads
+# The prediction log reaches S3 through Firehose, which buffers for up to 5 minutes, hence the pause before the report.
+name: 4. Demo · replay and monitor
+run-name: 4 Demo and monitor · ${{ inputs.step }} · ${{ inputs.environment }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Which environment (staging and prod wait for their reviewers)
+        type: choice
+        options: [dev, staging, prod]
+        default: dev
+      region:
+        description: AWS region
+        type: choice
+        options: [environment default, ap-southeast-1, ap-southeast-2]
+        default: environment default
+      step:
+        description: "WHAT TO DO. all = traffic, reference, pause, drift report. Or one part: demo-traffic, demo-ward, monitor-reference, monitor-report, performance."
+        type: choice
+        options: [all, demo-traffic, demo-ward, monitor-reference, monitor-report, performance]
+        default: all
+      demo_split:
+        description: "[all, demo-traffic, demo-ward] Which stays to send. external_test = hospital B and needs the frozen evaluation (done by release)."
+        type: choice
+        options: [external_test, internal_test, validation]
+        default: external_test
+      demo_stays:
+        description: "[all, demo-traffic] How many different stays to send (the drift report needs at least 200 requests)"
+        default: "300"
+
+permissions:
+  contents: read
+  id-token: write   # OIDC token for AWS; no stored credentials
+
+concurrency:
+  group: aws-ops-${{ inputs.environment }}-lock
+  cancel-in-progress: false
+
+env:
+  ENVIRONMENT: ${{ inputs.environment }}
+  CONFIRM_PROD: ${{ inputs.environment == 'prod' && 'yes' || '' }}
+  TAG: ${{ github.sha }}
+  # Fixed on purpose, so the form stays small. To tune a run, change them here in a pull request.
+  DEMO_BEDS: "12"            # stays on the ward replay (1 to 24)
+  DEMO_SEED: "42"            # which random stays are sent
+  MONITOR_DAYS: "1"          # days of prediction log in the drift report
+  PERF_SAMPLE_LIMIT: "500"   # public dataset records downloaded per hospital (100 to 2000)
+  PERF_USERS: "5"            # concurrent Locust users (1 to 10)
+  PERF_SPAWN_RATE: "1"       # users started per second (up to 2)
+  PERF_DURATION: "60"        # test duration in seconds (10 to 120)
+  REUSE_IMAGES: "yes"   # a commit that changed nothing in an image reuses the newest images (scripts/aws_image_tag.py)
+
+jobs:
+  overview:
+    name: What this run will do
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Draw the stages
+        env:
+          STEP: ${{ inputs.step }}
+        run: python scripts/render_stages.py ops "$STEP" --title "Demo and monitor · $STEP · $ENVIRONMENT" >> "$GITHUB_STEP_SUMMARY"
+
+  demo:
+    name: "1 · Traffic through the live API"
+    needs: overview
+    if: inputs.step == 'all' || inputs.step == 'demo-traffic' || inputs.step == 'demo-ward'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0   # the image tag is chosen by comparing this commit with the ones that have images
+          persist-credentials: false
+
+      - name: Validate the numbers
+        env:
+          BEDS: ${{ env.DEMO_BEDS }}
+          STAYS: ${{ inputs.demo_stays }}
+          SEED: ${{ env.DEMO_SEED }}
+        run: |
+          for value in "$BEDS" "$STAYS" "$SEED"; do
+            case "$value" in ''|*[!0-9]*) echo "beds, stays and seed must be whole numbers" >&2; exit 1 ;; esac
+          done
+
+      - uses: ./.github/actions/aws-environment
+        with:
+          environment: ${{ inputs.environment }}
+          region: ${{ inputs.region }}
+          default-region: ${{ vars.AWS_REGION }}
+          account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          requirements-file: requirements/ci.txt
+
+      - name: Send the stays through the live endpoint
+        env:
+          SPLIT: ${{ inputs.demo_split }}
+          MODE: ${{ inputs.step == 'demo-ward' && 'ward' || 'traffic' }}
+          BEDS: ${{ env.DEMO_BEDS }}
+          STAYS: ${{ inputs.demo_stays }}
+          SEED: ${{ env.DEMO_SEED }}
+        run: bash scripts/aws_deploy.sh demo
+
+  reference:
+    name: "2 · Evidently reference"
+    needs: [overview, demo]
+    if: always() && needs.overview.result == 'success' && needs.demo.result != 'failure' && needs.demo.result != 'cancelled' && (inputs.step == 'all' || inputs.step == 'monitor-reference')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0   # the image tag is chosen by comparing this commit with the ones that have images
+          persist-credentials: false
+
+      - uses: ./.github/actions/aws-environment
+        with:
+          environment: ${{ inputs.environment }}
+          region: ${{ inputs.region }}
+          default-region: ${{ vars.AWS_REGION }}
+          account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          requirements-file: requirements/ci.txt
+
+      - name: Images for this commit (skipped when they already exist)
+        uses: ./.github/actions/build-images
+        with:
+          environment: ${{ inputs.environment }}
+
+      # Stops early, saying what to do, when the prepared data is not in S3 yet.
+      - name: Build the reference as a task in the VPC
+        run: bash scripts/aws_deploy.sh monitor-reference
+
+  settle:
+    name: "3 · Wait for the prediction log"
+    needs: [overview, reference]
+    if: always() && needs.reference.result == 'success' && inputs.step == 'all'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Let the prediction log reach S3 (Firehose buffers for up to 5 minutes)
+        run: sleep 360
+
+  report:
+    name: "4 · Drift report"
+    needs: [overview, settle]
+    if: always() && needs.overview.result == 'success' && (inputs.step == 'monitor-report' || (inputs.step == 'all' && needs.settle.result == 'success'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0   # the image tag is chosen by comparing this commit with the ones that have images
+          persist-credentials: false
+
+      - name: Validate the report window
+        env:
+          DAYS: ${{ env.MONITOR_DAYS }}
+        run: |
+          case "$DAYS" in ''|*[!0-9]*) echo "days must be a whole number" >&2; exit 1 ;; esac
+
+      - uses: ./.github/actions/aws-environment
+        with:
+          environment: ${{ inputs.environment }}
+          region: ${{ inputs.region }}
+          default-region: ${{ vars.AWS_REGION }}
+          account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          requirements-file: requirements/ci.txt
+
+      - name: Images for this commit (skipped when they already exist)
+        uses: ./.github/actions/build-images
+        with:
+          environment: ${{ inputs.environment }}
+
+      - name: Make the drift report as a task in the VPC
+        env:
+          DAYS: ${{ env.MONITOR_DAYS }}
+        run: bash scripts/aws_deploy.sh monitor-report
+
+  performance:
+    name: "Bounded load test"
+    needs: overview
+    if: inputs.step == 'performance'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0   # the image tag is chosen by comparing this commit with the ones that have images
+          persist-credentials: false
+
+      - uses: ./.github/actions/aws-environment
+        id: target
+        with:
+          environment: ${{ inputs.environment }}
+          region: ${{ inputs.region }}
+          default-region: ${{ vars.AWS_REGION }}
+          account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          requirements-file: requirements/performance.txt
+
+      - name: Validate bounded load
+        env:
+          SAMPLE_LIMIT: ${{ env.PERF_SAMPLE_LIMIT }}
+          USERS: ${{ env.PERF_USERS }}
+          SPAWN_RATE: ${{ env.PERF_SPAWN_RATE }}
+          DURATION: ${{ env.PERF_DURATION }}
+        run: |
+          python - <<'PY'
+          import os
+          sample_limit = int(os.environ["SAMPLE_LIMIT"])
+          users = int(os.environ["USERS"])
+          spawn_rate = float(os.environ["SPAWN_RATE"])
+          duration = int(os.environ["DURATION"])
+          if not 100 <= sample_limit <= 2000:
+              raise SystemExit("sample_limit must be between 100 and 2000")
+          if not 1 <= users <= 10:
+              raise SystemExit("users must be between 1 and 10")
+          if not 0 < spawn_rate <= 2:
+              raise SystemExit("spawn_rate must be greater than 0 and at most 2")
+          if not 10 <= duration <= 120:
+              raise SystemExit("duration must be between 10 and 120 seconds")
+          PY
+
+      - name: Download and prepare temporary Hospital B payloads
+        env:
+          SAMPLE_LIMIT: ${{ env.PERF_SAMPLE_LIMIT }}
+        run: |
+          set -euo pipefail
+          python scripts/download_data.py --limit "$SAMPLE_LIMIT" --seed 42 --output "$RUNNER_TEMP/physionet"
+          python scripts/prepare_locust_payloads.py \
+            --data-root "$RUNNER_TEMP/physionet" \
+            --output "$RUNNER_TEMP/hospital-b.jsonl" \
+            --limit 50 --seed 42
+
+      - name: Resolve API URL and verify deployed model
+        id: api
+        run: |
+          set -euo pipefail
+          stack="sepsis-${ENVIRONMENT}"
+          api_url="$(aws cloudformation describe-stacks \
+            --stack-name "$stack" \
+            --region "$AWS_REGION" \
+            --query "Stacks[0].Outputs[?OutputKey=='ApiBaseUrl'].OutputValue | [0]" \
+            --output text)"
+          serving_mode="$(aws cloudformation describe-stacks \
+            --stack-name "$stack" \
+            --region "$AWS_REGION" \
+            --query "Stacks[0].Outputs[?OutputKey=='ServingMode'].OutputValue | [0]" \
+            --output text)"
+          if [ "$serving_mode" != "lambda" ]; then
+            echo "Locust runs from the GitHub runner and requires the IAM-authenticated Lambda API; ServingMode is '$serving_mode'." >&2
+            exit 1
+          fi
+          if [ -z "$api_url" ] || [ "$api_url" = "None" ]; then
+            echo "No ApiBaseUrl output found in stack $stack" >&2
+            exit 1
+          fi
+          printf 'url=%s\n' "$api_url" >> "$GITHUB_OUTPUT"
+          python scripts/call_scoring_url.py --url "$api_url" --region "$AWS_REGION" GET /health \
+            > "$RUNNER_TEMP/api-health.json"
+          python - "$RUNNER_TEMP/api-health.json" <<'PY'
+          import json, sys
+          health = json.load(open(sys.argv[1], encoding="utf-8"))
+          if health.get("synthetic_model") is not False:
+              raise SystemExit("Refusing to load-test an API without a deployed non-synthetic model")
+          if not health.get("bundle_sha256"):
+              raise SystemExit("The deployed API health response has no model bundle hash")
+          print(f"Verified model {health.get('model_name')} version {health.get('model_version')}")
+          PY
+
+      - name: Run bounded Locust test
+        env:
+          LOCUST_PAYLOADS: ${{ runner.temp }}/hospital-b.jsonl
+          LOCUST_USERS: ${{ env.PERF_USERS }}
+          LOCUST_SPAWN_RATE: ${{ env.PERF_SPAWN_RATE }}
+          LOCUST_DURATION: ${{ env.PERF_DURATION }}
+          API_URL: ${{ steps.api.outputs.url }}
+          RUN_ID: ${{ github.run_id }}
+          OUTPUT_DIR: ${{ runner.temp }}/locust-results
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUTPUT_DIR"
+          locust -f scripts/locustfile.py --headless \
+            --host "$API_URL" \
+            --users "$LOCUST_USERS" \
+            --spawn-rate "$LOCUST_SPAWN_RATE" \
+            --run-time "${LOCUST_DURATION}s" \
+            --csv "$RUNNER_TEMP/locust" \
+            --exit-code-on-error 1
+          python scripts/summarize_locust.py \
+            --stats "$RUNNER_TEMP/locust_stats.csv" \
+            --manifest "$RUNNER_TEMP/hospital-b.manifest.json" \
+            --health "$RUNNER_TEMP/api-health.json" \
+            --output-dir "$OUTPUT_DIR" \
+            --run-id "$RUN_ID" \
+            --environment "$ENVIRONMENT" \
+            --region "$AWS_REGION" \
+            --users "$LOCUST_USERS" \
+            --spawn-rate "$LOCUST_SPAWN_RATE" \
+            --duration "${LOCUST_DURATION}s"
+          cat "$OUTPUT_DIR/summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always() && steps.api.outcome == 'success'
+        with:
+          name: locust-results-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/locust-results/summary.json
+            ${{ runner.temp }}/locust-results/summary.md
+            ${{ runner.temp }}/locust_stats.csv
+          if-no-files-found: error
+          retention-days: 30
+
+  summary:
+    name: What happened
+    needs: [overview, demo, reference, settle, report, performance]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Draw the result and say what to do next
+        env:
+          STEP: ${{ inputs.step }}
+          DEMO: ${{ needs.demo.result }}
+          REFERENCE: ${{ needs.reference.result }}
+          SETTLE: ${{ needs.settle.result }}
+          REPORT: ${{ needs.report.result }}
+          PERFORMANCE: ${{ needs.performance.result }}
+        run: |
+          {
+            python scripts/render_stages.py ops "$STEP" --table --title "Result · $STEP · $ENVIRONMENT" \
+              --result "demo=$DEMO" --result "reference=$REFERENCE" --result "settle=$SETTLE" --result "report=$REPORT" \
+              --result "performance=$PERFORMANCE"
+            echo
+            echo "### Next"
+            case "$STEP" in
+              all)
+                if [ "$REPORT" = success ]; then
+                  echo "- Open the Evidently page (workflow 2, action **status**, prints the address). It reloads itself within about a minute."
+                  echo "- When you are done: workflow 3 step **collect-results** (dry run first), then workflow 2 action **scale-to-zero**."
+                elif [ "$DEMO" != success ]; then
+                  echo "- The traffic failed. Check that a model is served: workflow 2, action **verify**."
+                else
+                  echo "- Read the failed job above. The reference needs the prepared data in S3 and MLflow switched on (workflow 2, **scale-up**)."
+                fi ;;
+              demo-traffic) echo "- Now run step **monitor-reference** (once per model), wait 6 minutes, then **monitor-report**." ;;
+              demo-ward) echo "- The ward page is in the private artifact bucket under reports/demo/. It never goes into the repository." ;;
+              monitor-reference) echo "- Send traffic (**demo-traffic**), wait 6 minutes, then run **monitor-report**." ;;
+              monitor-report) echo "- If it says too few rows, send more traffic (**demo-traffic**), wait 6 minutes and run this again." ;;
+              performance) echo "- The result is in the summary above and in the uploaded artifact." ;;
+            esac
+          } >> "$GITHUB_STEP_SUMMARY"

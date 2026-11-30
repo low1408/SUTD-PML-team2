@@ -1,8 +1,11 @@
 """Stack drift check: nested stacks are followed, power-workflow differences are expected, real drift fails. No AWS."""
 
 import unittest
+from pathlib import Path
 
 from scripts import aws_drift as drift
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class Paginator:
@@ -95,6 +98,51 @@ class DriftTests(unittest.TestCase):
         code = drift.check(FakeCloudFormation(status={"root": waiting}), "root", out=lambda _: None, sleep=lambda _: None,
                            clock=lambda: next(times), timeout=600)
         self.assertEqual(code, 1)
+
+
+class DriftWiringTests(unittest.TestCase):
+    """The drift check lives in workflow 2 (by hand, any environment) and workflow 1 (weekly, dev), through one script command."""
+
+    def workflow(self, name):
+        import yaml
+
+        document = yaml.safe_load((ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8"))
+        document["on"] = document.pop(True, document.get("on"))
+        return document
+
+    def test_workflow_2_offers_drift_check_as_one_job(self):
+        document = self.workflow("2-env-lifecycle.yml")
+        self.assertIn("drift-check", document["on"]["workflow_dispatch"]["inputs"]["action"]["options"])
+        job = document["jobs"]["drift"]
+        self.assertEqual(job["if"], "inputs.action == 'drift-check'")
+        self.assertIn("drift", document["jobs"]["summary"]["needs"])
+        self.assertIn("aws_deploy.sh drift", " ".join(step.get("run", "") for step in job["steps"]))
+
+    def test_workflow_1_checks_dev_weekly_and_only_then(self):
+        document = self.workflow("1-ci-build.yml")
+        job = document["jobs"]["drift"]
+        self.assertEqual(job["if"], "github.event_name == 'schedule'")
+        self.assertEqual((job["environment"], job["permissions"]["id-token"]), ("dev", "write"))
+        run = next(step for step in job["steps"] if step.get("name") == "Check for drift")
+        self.assertEqual(run["env"]["ENVIRONMENT"], "dev")
+        self.assertIn("aws_deploy.sh drift", run["run"])
+        self.assertIn("drift", document["jobs"]["ci-ok"]["needs"])
+
+    def test_a_stack_that_does_not_exist_is_not_drift(self):
+        import os
+        import stat
+        import subprocess
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as temp:
+            fake = Path(temp) / "aws"
+            fake.write_text("#!/usr/bin/env bash\nexit 255\n")   # describe-stacks fails: no such stack
+            fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+            env = {**os.environ, "PATH": f"{temp}:{os.environ['PATH']}", "AWS_REGION": "ap-southeast-2", "ENVIRONMENT": "dev"}
+            result = subprocess.run(["bash", str(ROOT / "scripts" / "aws_deploy.sh"), "drift"], env=env, capture_output=True,
+                                    text=True, cwd=ROOT, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("nothing to check", result.stdout)
 
 
 if __name__ == "__main__":

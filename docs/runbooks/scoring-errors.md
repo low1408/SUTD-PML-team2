@@ -6,7 +6,7 @@ cause before trying again.
 
 **Outside a release:**
 
-1. **What is failing?** CloudWatch Logs Insights on `/aws/lambda/<env>-scoring`:
+1. **What is failing?** CloudWatch Logs Insights on the log group whose name starts with `/aws/lambda/<env>-scoring-`:
    ```
    fields ts, Path, status, LatencyMs, request_id, model_version
    | filter record_type = "request" and status >= 500

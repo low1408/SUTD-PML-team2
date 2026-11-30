@@ -19,7 +19,7 @@ RULES = yaml.safe_load((ROOT / "ci" / "change_rules.json").read_text(encoding="u
 
 class TestsWorkflowTests(unittest.TestCase):
     def setUp(self):
-        self.tests = load("tests.yml")
+        self.tests = load("1-ci-build.yml")
         self.jobs = self.tests["jobs"]
 
     def test_it_runs_on_changes_and_keeps_the_manual_button(self):
@@ -47,20 +47,20 @@ class TestsWorkflowTests(unittest.TestCase):
         self.assertEqual(self.jobs["ci-ok"]["if"], "always()")
 
     def test_the_weekly_scan_runs_only_the_audit(self):
-        text = (WORKFLOWS / "tests.yml").read_text(encoding="utf-8")
+        text = (WORKFLOWS / "1-ci-build.yml").read_text(encoding="utf-8")
         schedule = text[text.index("schedule)"):text.index(";;", text.index("schedule)"))]
         self.assertIn("ci_audit=true", schedule)
         self.assertNotIn("ci_unit=true", schedule)
 
     def test_the_audit_covers_all_four_locked_targets(self):
-        self.assertIn("scoring lambda training tools", (WORKFLOWS / "tests.yml").read_text(encoding="utf-8"))
+        self.assertIn("scoring lambda training tools", (WORKFLOWS / "1-ci-build.yml").read_text(encoding="utf-8"))
 
 
 class ImagePrebuildTests(unittest.TestCase):
     def setUp(self):
-        self.tests = load("tests.yml")
+        self.tests = load("1-ci-build.yml")
         self.images = self.tests["jobs"]["prebuild-images"]
-        self.text = (WORKFLOWS / "tests.yml").read_text(encoding="utf-8")
+        self.text = (WORKFLOWS / "1-ci-build.yml").read_text(encoding="utf-8")
 
     def test_it_prebuilds_only_for_main_pushes_needing_images(self):
         condition = self.images["if"]
@@ -78,7 +78,8 @@ class ImagePrebuildTests(unittest.TestCase):
         for forbidden in ("aws_deploy.sh stack", "aws_deploy.sh serve", "aws_deploy.sh retrain", "aws_deploy.sh publish",
                           "cloudformation deploy", "power", "update-service"):
             self.assertNotIn(forbidden, self.text, forbidden)
-        self.assertIn("aws_deploy.sh images", self.text)
+        build = next(step for step in self.images["steps"] if str(step.get("uses", "")).endswith("/build-images"))
+        self.assertEqual(build["with"]["environment"], "dev")            # the shared action runs aws_deploy.sh images
 
     def test_it_uses_the_short_lived_role_only(self):
         self.assertEqual(self.images["permissions"]["id-token"], "write")
@@ -87,9 +88,7 @@ class ImagePrebuildTests(unittest.TestCase):
 
 class AwsWorkflowsStayManualTests(unittest.TestCase):
     def test_high_impact_operations_are_still_manual(self):
-        for name in (
-            "deploy", "pipeline", "model-release", "demo", "monitor", "performance", "power", "teardown", "collect-results",
-        ):
+        for name in ("2-env-lifecycle", "3-train-and-release", "4-demo-and-monitor"):
             self.assertEqual(list(load(f"{name}.yml")["on"]), ["workflow_dispatch"], name)
 
     def test_every_workflow_keeps_a_manual_option(self):
@@ -99,17 +98,10 @@ class AwsWorkflowsStayManualTests(unittest.TestCase):
 
 class WorkflowOrganizationTests(unittest.TestCase):
     EXPECTED_NAMES = {
-        "tests.yml": "1 CI · tests",
-        "deploy.yml": "2 Env · deploy",
-        "power.yml": "2 Env · power and verify",
-        "drift.yml": "2 Env · drift check",
-        "teardown.yml": "2 Env · teardown",
-        "pipeline.yml": "3 Model · pipeline",
-        "model-release.yml": "3 Model · release",
-        "collect-results.yml": "3 Model · collect-results",
-        "demo.yml": "4 Ops · demo",
-        "monitor.yml": "4 Ops · monitor",
-        "performance.yml": "4 Ops · performance",
+        "1-ci-build.yml": "1. CI · test and build images",
+        "2-env-lifecycle.yml": "2. Environment · deploy, tools, check, teardown",
+        "3-train-and-release.yml": "3. Model · train, release, status",
+        "4-demo-and-monitor.yml": "4. Demo · replay and monitor",
     }
 
     def test_sidebar_names_keep_the_lifecycle_groups_without_renaming_files(self):
@@ -154,23 +146,20 @@ class WorkflowOrganizationTests(unittest.TestCase):
         self.assertEqual(credential_steps[0]["with"]["role-to-assume"], "${{ steps.resolve.outputs.role }}")
 
     def test_every_aws_workflow_uses_the_shared_environment_action(self):
-        names = (
-            "collect-results.yml", "demo.yml", "deploy.yml", "drift.yml", "model-release.yml", "monitor.yml",
-            "performance.yml", "pipeline.yml", "power.yml", "teardown.yml",
-        )
-        for name in names:
+        for name in ("2-env-lifecycle.yml", "3-train-and-release.yml", "4-demo-and-monitor.yml"):
             workflow = load(name)
-            setup = next(
+            setups = [
                 step for job in workflow["jobs"].values() for step in job.get("steps", [])
                 if step.get("uses") == "./.github/actions/aws-environment"
-            )
-            self.assertEqual(set(setup["with"]), {
-                "environment", "region", "default-region", "account-id", "role-arn", "requirements-file",
-            }, name)
-            self.assertEqual(setup.get("id"), "target", name)
+            ]
+            self.assertTrue(setups, name)
+            for setup in setups:
+                self.assertEqual(set(setup["with"]), {
+                    "environment", "region", "default-region", "account-id", "role-arn", "requirements-file",
+                }, name)
 
     def test_images_workflow_installs_python_only_when_registry_exists(self):
-        workflow = load("tests.yml")
+        workflow = load("1-ci-build.yml")
         steps = workflow["jobs"]["prebuild-images"]["steps"]
         python_setup = next(step for step in steps if step.get("uses") == "./.github/actions/python-tools")
         self.assertEqual(python_setup["if"], "steps.stack.outputs.exists == 'true'")
@@ -187,7 +176,7 @@ class WorkflowOrganizationTests(unittest.TestCase):
         self.assertEqual(action["outputs"]["role"]["value"], "${{ steps.target.outputs.role }}")
 
     def test_local_composites_are_expanded_for_behavior_assertions(self):
-        steps = workflow_steps("deploy.yml", "deploy")
+        steps = workflow_steps("2-env-lifecycle.yml", "deploy-stack")
         python_install = next(
             step for step in steps
             if "pip install --require-hashes" in step.get("run", "")

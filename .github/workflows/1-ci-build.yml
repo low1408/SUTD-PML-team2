@@ -1,7 +1,7 @@
 # L04: quality gates on synthetic fixtures only. No deployment, no secrets,
 # no patient data. Changes to this file need owner review.
 # Actions are pinned to commit SHAs (the tag is in the comment).
-name: 1 CI · tests
+name: 1. CI · test and build images
 
 # What runs depends on what changed (ci/change_rules.json, decided by scripts/ci_changes.py). A docs-only change runs only the
 # patient-data guard. The job named ci-ok is the one required check: it passes when every job that was needed passed.
@@ -231,15 +231,48 @@ jobs:
 
       - name: Build and push the images for this commit (already existing ones are reused)
         if: steps.stack.outputs.exists == 'true'
-        env:
-          ENVIRONMENT: dev
-          AWS_REGION: ${{ steps.target.outputs.region }}
-          TAG: ${{ github.sha }}
-          IMAGES_PARALLEL: "1"
+        uses: ./.github/actions/build-images
+        with:
+          environment: dev
+
+      - name: Say what was pushed
+        if: steps.stack.outputs.exists == 'true'
         run: |
-          bash scripts/aws_deploy.sh images
           echo "### Images pushed for ${GITHUB_SHA:0:12}" >> "$GITHUB_STEP_SUMMARY"
           echo "A later deploy of this commit reuses them and skips the build." >> "$GITHUB_STEP_SUMMARY"
+
+  # Weekly, read-only: CloudFormation drift detection on the dev stack (a resource changed by hand). A failed scheduled run emails the
+  # repository owner. By hand, use workflow 2 with action drift-check (any environment). It is skipped on every run but the weekly one.
+  drift:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: dev
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: aws-ops-dev
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/aws-environment
+        with:
+          environment: dev
+          region: environment default
+          default-region: ${{ vars.AWS_REGION }}
+          account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          requirements-file: requirements/ci.txt
+
+      - name: Check for drift
+        shell: bash   # -o pipefail: a failure before the pipe must fail the step
+        env:
+          ENVIRONMENT: dev
+        run: bash scripts/aws_deploy.sh drift | tee -a "$GITHUB_STEP_SUMMARY"
 
   # CloudFormation structure and resource properties; no AWS credentials, nothing deployed.
   cloudformation:
@@ -292,13 +325,14 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      # actionlint 1.7.7 still believes workflow_dispatch allows 10 inputs; GitHub raised the limit to 25 in December 2025.
       - name: actionlint
-        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7@sha256:887a259a5a534f3c4f36cb02dca341673c6089431057242cdc931e9f133147e9 -color
+        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7@sha256:887a259a5a534f3c4f36cb02dca341673c6089431057242cdc931e9f133147e9 -color -ignore 'maximum number of inputs for "workflow_dispatch"'
 
   # The one required check. A job that was not needed is skipped, which is fine; a job that failed or was cancelled is not.
   ci-ok:
     if: always()
-    needs: [changes, guard, unit, docker-image, prebuild-images, cloudformation, audit, workflows]
+    needs: [changes, guard, unit, docker-image, prebuild-images, cloudformation, audit, workflows, drift]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

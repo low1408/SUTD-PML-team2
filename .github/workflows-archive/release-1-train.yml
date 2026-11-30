@@ -1,0 +1,73 @@
+# Release, button 1 of 3: build the platform and start the real-data training run. It ends when the run has started; the
+# training itself takes 2 to 3 hours in AWS and is not followed here (GitHub's AWS login lasts one hour). When the approval
+# e-mail arrives, review the run in MLflow and press button 2.
+#
+# This only calls the deploy workflow with a fixed mode, so deploy stays the one place that knows how to deploy. It sets no
+# concurrency group: deploy has its own (a shared one would deadlock the called workflow).
+name: 5 Release · 1 build and train
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment (staging and prod wait for their reviewers)
+        type: choice
+        options: [dev, staging, prod]
+        default: dev
+      region:
+        description: AWS region of the deployment
+        type: choice
+        options: [environment default, ap-southeast-1, ap-southeast-2]
+        default: environment default
+      retrain:
+        description: yes = always start a real-data training run (the point of this button); auto = only when training code changed or none ever ran
+        type: choice
+        options: ["yes", auto]
+        default: "yes"
+      force_prepare:
+        description: Prepare the data again (untick to reuse the data already prepared in S3)
+        type: boolean
+        default: false
+      dry_run:
+        description: Print the deploy plan and run nothing
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write   # OIDC token for AWS; no stored credentials
+
+jobs:
+  deploy:
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: ${{ inputs.environment }}
+      region: ${{ inputs.region }}
+      mode: auto
+      retrain: ${{ inputs.retrain }}
+      force_prepare: ${{ inputs.force_prepare }}
+      dry_run: ${{ inputs.dry_run }}
+
+  next:
+    needs: deploy
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: What to do next
+        env:
+          RESULT: ${{ needs.deploy.result }}
+          DRY: ${{ inputs.dry_run }}
+        run: |
+          {
+            echo "### Release 1 of 3: $RESULT"
+            if [ "$RESULT" != success ]; then
+              echo "- The deploy did not finish. Read the failed step of the **deploy** job above (its summary lists the cause), fix it, and run this button again."
+            elif [ "$DRY" = true ]; then
+              echo "- That was a dry run. Run this button again with dry_run unticked."
+            else
+              echo "- The training is running in AWS (about 2 to 3 hours). Follow it with **3 Model · pipeline**, action **status**."
+              echo "- When the approval e-mail arrives: review the run in MLflow, then run **5 Release · 2 approve and serve** with the model version from the e-mail."
+              echo "- Do not run deploy or power stop until the run has finished."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

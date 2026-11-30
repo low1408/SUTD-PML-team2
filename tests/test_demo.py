@@ -46,12 +46,13 @@ class DemoTests(unittest.TestCase):
         self.assertIsNone(demo.read_json(S3(), "b", "models/v1/registry.json"))
 
     def test_the_workflow_is_manual_keeps_inputs_out_of_scripts_and_never_uploads_the_page_as_an_artifact(self):
-        text = (ROOT / ".github" / "workflows" / "demo.yml").read_text(encoding="utf-8")
+        text = (ROOT / ".github" / "workflows" / "4-demo-and-monitor.yml").read_text(encoding="utf-8")
         workflow = yaml.safe_load(text)
         self.assertEqual(set(workflow[True]), {"workflow_dispatch"})
-        self.assertEqual(workflow[True]["workflow_dispatch"]["inputs"]["split"]["options"], ["validation", "internal_test", "external_test"])
-        self.assertNotIn("upload-artifact", text)
+        self.assertEqual(sorted(workflow[True]["workflow_dispatch"]["inputs"]["demo_split"]["options"]),
+                         ["external_test", "internal_test", "validation"])
         for step in workflow["jobs"]["demo"]["steps"]:
+            self.assertNotIn("upload-artifact", str(step.get("uses", "")))      # the ward page holds trajectories: S3 only
             self.assertNotIn("${{ inputs.", step.get("run", ""))
         self.assertIn("demo) cmd_demo", (ROOT / "scripts" / "aws_deploy.sh").read_text(encoding="utf-8"))
 
@@ -119,14 +120,17 @@ class TrafficTests(unittest.TestCase):
         self.assertIn('health.get("synthetic_model")', source)
 
     def test_the_workflow_offers_traffic_and_passes_the_numbers_through_the_environment(self):
-        workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "demo.yml").read_text(encoding="utf-8"))
+        workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "4-demo-and-monitor.yml").read_text(encoding="utf-8"))
         inputs = workflow[True]["workflow_dispatch"]["inputs"]
-        self.assertEqual(inputs["mode"]["options"], ["ward", "traffic"])
-        self.assertEqual(inputs["mode"]["default"], "ward")
-        self.assertEqual(inputs["stays"]["default"], "300")
-        text = (ROOT / ".github" / "workflows" / "demo.yml").read_text(encoding="utf-8")
-        for name in ("MODE", "STAYS", "SEED"):
-            self.assertIn(f"{name}: ${{{{ inputs.{name.lower()} }}}}", text)
+        self.assertIn("demo-traffic", inputs["step"]["options"])
+        self.assertIn("demo-ward", inputs["step"]["options"])
+        self.assertEqual(inputs["demo_stays"]["default"], "300")
+        text = (ROOT / ".github" / "workflows" / "4-demo-and-monitor.yml").read_text(encoding="utf-8")
+        self.assertIn("MODE: ${{ inputs.step == 'demo-ward' && 'ward' || 'traffic' }}", text)    # one place decides ward or traffic
+        self.assertIn("STAYS: ${{ inputs.demo_stays }}", text)
+        for name, fixed in (("SEED", "DEMO_SEED"), ("BEDS", "DEMO_BEDS")):   # not on the form: fixed at the top of the workflow
+            self.assertIn(f"{name}: ${{{{ env.{fixed} }}}}", text)
+            self.assertNotIn(f"inputs.{fixed.lower()}", text)
         script = (ROOT / "scripts" / "aws_deploy.sh").read_text(encoding="utf-8")
         self.assertIn('--mode "${MODE:-ward}"', script)
 

@@ -602,6 +602,10 @@ Resources:
           Value: sepsis-warning-research
 
 Outputs:
+  LiveAliasArn:
+    Condition: UseLambda
+    Description: The live alias of the scoring function. `aws_deploy.sh serve` reads it to check the alias serves the model just published.
+    Value: !GetAtt Serverless.Outputs.LiveAliasArn
   ApiBaseUrl:
     Condition: CreateScoringService
     Description: Scoring API. Lambda - HTTPS function URL, requests must be SigV4-signed. Fargate - internal load balancer.

@@ -1,6 +1,7 @@
 """Run the sketch end to end, or score an individual patient history."""
 
 import argparse
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -14,6 +15,7 @@ from .data.splits import write_splits
 from .evaluation.hospital_comparison import run_comparison
 from .evaluation.missingness import run_missingness_analysis
 from .features import build_features, select_saved_features
+from .lifecycle.tracing import command_span, setup_tracing
 from .lifecycle.tracking import (
     DEFAULT_TRACKING_URI,
     check_tracking_uri,
@@ -136,6 +138,9 @@ def main():
     report.add_argument("--tuning", type=Path, default=None, help="Folder written by `tune` (adds the search figure)")
     report.add_argument("--evaluation", type=Path, default=None,
                         help="Folder written by `evaluate` (adds test-split table and PR curves; reads only)")
+    report.add_argument("--mlflow-uri", default=None,
+                        help="Also attach the aggregate tables and figures to the MLflow selection run (and the evaluation run "
+                             "with --evaluation); both folders must have been logged with --mlflow-uri first")
     report.add_argument("--bootstrap", type=int, default=200, help="Stay-grouped bootstrap draws (0 = no intervals)")
     report.add_argument("--seed", type=int, default=42)
     report.add_argument("--min-subgroup-septic-stays", type=int, default=10,
@@ -300,6 +305,11 @@ def main():
     promote_cmd.add_argument("--require-real-data", action="store_true",
                              help="Also refuse a model trained on the synthetic fixture (use for real deployments)")
     args = parser.parse_args()
+    # Traces go to MLFLOW_TRACKING_URI when it is set. `serve` is a long-running server, so it is traced per request instead.
+    setup_tracing()
+    trace = contextlib.ExitStack()
+    if args.command != "serve":
+        trace.enter_context(command_span(f"sepsis-warning {args.command}", {k: str(v) for k, v in vars(args).items()}))
     try:
         if args.command in ["demo", "train"] and args.register_model and not args.mlflow_uri:
             raise ValueError("--register-model needs --mlflow-uri, e.g. " + DEFAULT_TRACKING_URI)
@@ -352,6 +362,22 @@ def main():
             for item in manifest["skipped"]:
                 print(f"  skipped {item['title']}: {item['reason']}")
             print(f"Open {(args.output / 'FIGURES.md').resolve()}", flush=True)
+            if args.mlflow_uri:
+                from .lifecycle.tracking import (
+                    EVALUATION_REPORT_FILES,
+                    SELECTION_REPORT_FILES,
+                    log_report_artifacts,
+                    read_run_pointer,
+                )
+
+                require_mlflow()
+                attached = log_report_artifacts(args.output, args.mlflow_uri, read_run_pointer(args.run, "selection"),
+                                                SELECTION_REPORT_FILES)
+                if args.evaluation:
+                    attached += log_report_artifacts(args.output, args.mlflow_uri,
+                                                     read_run_pointer(args.evaluation, "evaluation"),
+                                                     EVALUATION_REPORT_FILES)
+                print(f"Attached {len(attached)} aggregate report file(s) to MLflow", flush=True)
         elif args.command == "evaluate":
             from .evaluation.frozen import run_frozen_evaluation
 
@@ -480,3 +506,5 @@ def main():
     except (ValueError, FileExistsError, RuntimeError) as error:
         # FileExistsError: prepare refuses to overwrite; show a message, not a traceback.
         parser.error(str(error))
+    finally:
+        trace.close()

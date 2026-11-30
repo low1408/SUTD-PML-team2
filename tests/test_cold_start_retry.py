@@ -117,9 +117,13 @@ class CallScriptTests(unittest.TestCase):
         self.assertEqual((code, sleeps), (1, []))
 
     def test_the_smoke_step_retries_health_and_posts_once(self):
-        text = (ROOT / ".github" / "workflows" / "deploy.yml").read_text(encoding="utf-8")
-        self.assertIn("call --retries 4 GET /health", text)
+        text = (ROOT / ".github" / "actions" / "serve-model" / "action.yml").read_text(encoding="utf-8")
+        script = (ROOT / "scripts" / "aws_deploy.sh").read_text(encoding="utf-8")
+        # The health call (and its retries while the model loads) is inside check-served, which also compares the bundle hash.
+        self.assertIn("aws_deploy.sh check-served", text)
+        self.assertIn("--retries 4 GET /health", script[script.index("cmd_check_served() {"):])
         self.assertNotIn("call --retries 4 POST", text)
+        self.assertNotIn("call --retries 4 POST", script)
 
 
 if __name__ == "__main__":

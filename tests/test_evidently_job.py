@@ -3,10 +3,12 @@
 import datetime
 import importlib.util
 import json
+import os
 import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 import pandas as pd
@@ -124,6 +126,56 @@ class LogWindowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             with self.assertRaisesRegex(ValueError, "monitor_reference"):
                 job.load_reference(FakeS3(Path(temp)), "bkt", "c" * 64)
+
+
+class MonitoringSummaryTests(unittest.TestCase):
+    """The drift numbers also go to MLflow when a tracking URI is given, and a tracking problem never fails the report."""
+
+    SUMMARY = {"rows": {"current": 250, "reference": 1000}, "drifted_share": 0.1, "drifted_columns": 2.0,
+               "score_drift": {"value": 0.2, "drifted": False}, "alert_rate": {"ratio": 1.1}}
+
+    def run_report(self, **kwargs):
+        lines = []
+        with mock.patch.object(job, "read_log_window", return_value=pd.DataFrame({"x": [1]})), \
+                mock.patch.object(job, "serving_bundle", return_value="e9a379215aa5" + "0" * 52), \
+                mock.patch.object(job, "prediction_frame", return_value=pd.DataFrame()), \
+                mock.patch.object(job, "load_reference", return_value=pd.DataFrame()), \
+                mock.patch.object(job, "sync_down"), mock.patch.object(job, "sync_up"), \
+                mock.patch.object(job, "publish_metrics", return_value=[]), \
+                mock.patch.object(job, "compare", side_effect=lambda *a, **k: (Path(a[2]).mkdir(parents=True, exist_ok=True),
+                                                                              dict(self.SUMMARY))[1]):
+            job.report("bucket", 1, "sepsis-dev", s3=object(), out=lines.append, **kwargs)
+        return lines
+
+    def test_without_a_tracking_uri_nothing_is_logged(self):
+        with mock.patch("sepsis_warning.lifecycle.tracking.log_monitoring_summary") as log:
+            self.run_report()
+        log.assert_not_called()
+
+    def test_the_summary_is_logged_with_the_full_bundle_hash(self):
+        with mock.patch("sepsis_warning.lifecycle.tracking.log_monitoring_summary", return_value="run-5") as log:
+            lines = self.run_report(mlflow_uri="sqlite:///x.db")
+        summary, uri = log.call_args.args[0], log.call_args.args[1]
+        self.assertEqual((uri, log.call_args.kwargs["bundle_sha256"]), ("sqlite:///x.db", "e9a379215aa5" + "0" * 52))
+        self.assertEqual(summary["rows"]["current"], 250)
+        self.assertIn("MLflow monitoring run: run-5", lines)
+
+    def test_a_tracking_failure_is_reported_and_the_report_still_succeeds(self):
+        with mock.patch("sepsis_warning.lifecycle.tracking.log_monitoring_summary", side_effect=RuntimeError("down")):
+            lines = self.run_report(mlflow_uri="http://127.0.0.1:5000")
+        self.assertTrue(any("not logged: RuntimeError: down" in line for line in lines))
+        self.assertTrue(any(line.startswith("Evidently report:") for line in lines))
+
+    def test_the_command_takes_the_uri_from_the_flag_or_the_environment(self):
+        seen = []
+        with mock.patch.object(job, "report", side_effect=lambda *a, **k: seen.append(k.get("mlflow_uri"))):
+            with mock.patch.dict(os.environ, {"MLFLOW_TRACKING_URI": "sqlite:///env.db"}):
+                job.main(["report", "--bucket", "b"])
+                job.main(["report", "--bucket", "b", "--mlflow-uri", "sqlite:///flag.db"])
+            with mock.patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("MLFLOW_TRACKING_URI", None)
+                job.main(["report", "--bucket", "b"])
+        self.assertEqual(seen, ["sqlite:///env.db", "sqlite:///flag.db", None])
 
 
 @unittest.skipUnless(HAVE_EVIDENTLY and HAVE_PARQUET, "needs the tools image (evidently, pyarrow)")

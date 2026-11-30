@@ -210,7 +210,7 @@ def check_tools(result: Result, ecs, rds, items: list[dict]) -> None:
             if running >= 1 and running >= desired:
                 result.add("PASS", f"ECS service {name}", f"running {running}/{desired}")
             elif desired == 0:
-                result.add("WARN", f"ECS service {name}", "stopped (start it with the power workflow when you need it)")
+                result.add("WARN", f"ECS service {name}", "stopped (start it with workflow 2, action scale-up, when you need it)")
             else:
                 result.add("FAIL", f"ECS service {name}", f"running {running} of {desired}: {service.get('events', [{}])[0].get('message', 'see the service events')[:120]}")
 
@@ -219,7 +219,7 @@ def check_tools(result: Result, ecs, rds, items: list[dict]) -> None:
         def check(item=item):
             status = rds.describe_db_instances(DBInstanceIdentifier=item["physical"])["DBInstances"][0]["DBInstanceStatus"]
             result.add("PASS" if status == "available" else "WARN", f"RDS {item['physical']}",
-                       status if status == "available" else f"{status} (start it with the power workflow when you need it)")
+                       status if status == "available" else f"{status} (start it with workflow 2, action scale-up, when you need it)")
 
         guarded(result, f"RDS {item['logical']}", check)
 
@@ -234,7 +234,7 @@ def check_pipeline(result: Result, stepfunctions, items: list[dict]) -> None:
             result.add("PASS" if status == "ACTIVE" else "FAIL", "Step Functions approval pipeline", status)
             runs = stepfunctions.list_executions(stateMachineArn=machine["physical"], maxResults=1).get("executions", [])
             if not runs:
-                result.add("WARN", "Pipeline run", "never run (start the pipeline workflow)")
+                result.add("WARN", "Pipeline run", "never run (run workflow 3 with step train)")
                 return
             last = runs[0]["status"]
             detail = f"latest run {runs[0].get('name', '')[:36]}: {last}"
@@ -391,7 +391,8 @@ def check_function(result: Result, lambda_client, items: list[dict], outputs: di
     scoring = [f for f in functions if "scoring" in f["physical"] or "scoring" in f["logical"].lower()]
     if not scoring:
         result.add("FAIL" if expect_model else "WARN", "Lambda scoring function",
-                   "not deployed yet (expected after a full deploy)" if not expect_model else "not found in the stack")
+                   "not deployed yet (expected after a full deploy)" if not expect_model
+                   else "not found in the stack: no model has been served in this environment yet (promote and approve one, then deploy with mode full deploy)")
         return
     for function in scoring:
         def check(function=function):
@@ -450,7 +451,7 @@ def signed_health(session, region: str, *, retries: int = 3, wait: float = 20, s
     return call
 
 
-def verify(session, stack: str, region: str, *, expect_model: bool = False, tag: str | None = None, call_api: bool = True) -> Result:
+def verify(session, stack: str, region: str, *, expect_model: bool | str = False, tag: str | None = None, call_api: bool = True) -> Result:
     cloudformation = session.client("cloudformation")
     result = Result()
     try:
@@ -459,6 +460,8 @@ def verify(session, stack: str, region: str, *, expect_model: bool = False, tag:
     except Exception as error:  # noqa: BLE001
         result.add("FAIL", f"stack {stack}", f"cannot be read in {region}: {str(error)[:160]}")
         return result
+    if expect_model == "if-served":   # a model is expected exactly when the stack has an API address
+        expect_model = bool(outputs.get("ApiBaseUrl"))
     guarded(result, f"stack {stack}", lambda: check_stack(result, cloudformation, stack, items))
     check_outputs(result, outputs, expect_model)
     check_buckets(result, session.client("s3"), items)
@@ -492,13 +495,15 @@ def main(argv=None) -> int:
     parser.add_argument("--stack", required=True)
     parser.add_argument("--region", required=True)
     parser.add_argument("--expect-model", action="store_true", help="Also require the scoring function and a healthy /health call")
+    parser.add_argument("--expect-model-if-served", action="store_true",
+                        help="Require the scoring function and /health when the stack has an API address (a model is served), else do not")
     parser.add_argument("--tag", default=None, help="Image tag that must be present in every repository (the git commit)")
     parser.add_argument("--no-api-call", action="store_true", help="Do not call /health")
     args = parser.parse_args(argv)
     import boto3
 
     session = boto3.Session(region_name=args.region)
-    result = verify(session, args.stack, args.region, expect_model=args.expect_model, tag=args.tag, call_api=not args.no_api_call)
+    result = verify(session, args.stack, args.region, expect_model="if-served" if args.expect_model_if_served else args.expect_model, tag=args.tag, call_api=not args.no_api_call)
     print(result.table())
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:

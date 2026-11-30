@@ -8,8 +8,12 @@
 #   bash scripts/aws_deploy.sh record-state          remember which stages ran for this commit (STAGES=stack,serve,...)
 #   bash scripts/aws_deploy.sh ready                 wait until the hosted tools (MLflow, Evidently UI) are running and healthy
 #   bash scripts/aws_deploy.sh diagnose              print why a deploy failed: stack events, then each service's stopped tasks and their logs
+#   bash scripts/aws_deploy.sh drift                find resources changed by hand: CloudFormation drift detection (read-only)
+#   bash scripts/aws_deploy.sh ensure-live          make the live alias serve the model just published (serve does this itself)
+#   bash scripts/aws_deploy.sh check-served         compare the bundle the live API reports with the one just published
 #   bash scripts/aws_deploy.sh stack                 create/update the stack (storage, MLflow App, roles, budget)
 #   bash scripts/aws_deploy.sh images                build and push the lambda, training and scoring images
+#   bash scripts/aws_deploy.sh stack-and-images      stack update and images in the safe order (images first when the stack exists)
 #   bash scripts/aws_deploy.sh fetch-data            copy PhysioNet Challenge 2019 from the open-data S3 bucket into ours (server-side copy)
 #   bash scripts/aws_deploy.sh data [DIR]            upload combined.parquet + splits.csv (+ summary) for training
 #   bash scripts/aws_deploy.sh train [ARGS...]       SageMaker training job on spot; registers @candidate
@@ -56,7 +60,7 @@ SERVING_MODE="${SERVING_MODE:-lambda}"
 PLATFORM="${PLATFORM:-linux/amd64}"
 PYTHON="${PYTHON:-python}"
 TAG="${TAG:-$(git -C "$ROOT" rev-parse --short HEAD)}"
-STATE="$ROOT/artifacts/aws"
+STATE="${STATE:-$ROOT/artifacts/aws}"
 mkdir -p "$STATE"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
@@ -166,7 +170,7 @@ settle_stack() {
   case "$status" in
     *_IN_PROGRESS) fail "stack $STACK is still $status; wait for it to finish (or cancel it in the CloudFormation console) and run again" ;;
     UPDATE_ROLLBACK_FAILED) fail "stack $STACK is UPDATE_ROLLBACK_FAILED; in the CloudFormation console choose Continue update rollback, then run again" ;;
-    ROLLBACK_FAILED|DELETE_FAILED) fail "stack $STACK is $status; run the teardown workflow (it removes what blocks the delete), then deploy again" ;;
+    ROLLBACK_FAILED|DELETE_FAILED) fail "stack $STACK is $status; run workflow 2 with action teardown (it removes what blocks the delete), then deploy again" ;;
   esac
 }
 
@@ -308,6 +312,16 @@ cmd_verify() {
   "$PYTHON" "$ROOT/scripts/aws_verify.py" --stack "$STACK" --region "$AWS_REGION" --tag "$TAG" "$@"
 }
 
+# drift: CloudFormation drift detection on the stack and its nested stacks (read-only). A stack that does not exist is not drift.
+# Resources changed on purpose by the power commands (service counts, the rule that opens the tool UIs) are notes, not failures.
+cmd_drift() {
+  if ! aws cloudformation describe-stacks --stack-name "$STACK" >/dev/null 2>&1; then
+    echo "There is no stack $STACK, so there is nothing to check."
+    return 0
+  fi
+  "$PYTHON" "$ROOT/scripts/aws_drift.py" --stack "$STACK" --region "$AWS_REGION"
+}
+
 cmd_outputs() {
   aws cloudformation describe-stacks --stack-name "$STACK" --query "Stacks[0].Outputs" --output table
 }
@@ -332,6 +346,26 @@ build_one_image() {  # build_one_image KIND REPOSITORY_URI
   fi
   "${build[@]}" "${cache[@]}" --target "$target" -t "$repo:$image_tag" "$ROOT" >/dev/null
   docker push --quiet "$repo:$image_tag"
+}
+
+# stack-and-images: update the stack and build this commit's images, in the order that cannot break running services.
+# The services start from a command in the template and an image tag from this script; a template that changes the command
+# needs an image that has it. With an existing stack the registries exist, so the images come first (deploy run 36: the new
+# template ran on the old image and MLflow crashed with "No module named sepsis_warning.lifecycle"). On the first create
+# there is no registry yet: stack, images, then stack again to create the services.
+cmd_stack_and_images() {
+  local name registries=true
+  for name in LambdaRepositoryUri TrainingRepositoryUri ToolsRepositoryUri; do
+    [ -n "$(output "$name" 2>/dev/null || true)" ] || registries=false
+  done
+  if $registries; then
+    cmd_images
+    cmd_stack
+  else
+    cmd_stack
+    cmd_images
+    cmd_stack
+  fi
 }
 
 cmd_images() {
@@ -411,8 +445,8 @@ cmd_fetch_data() {
 }
 
 cmd_train() {
-  [ -n "$(output MlflowAppArn)" ] || fail "this stack has no SageMaker MLflow App (EnableSageMaker=false or MlflowBackend=ecs); train with the pipeline workflow (ECS), or enable SageMaker first"
-  [ "$(output TrainingBackend)" = sagemaker ] || fail "training runs on ECS here: use the pipeline workflow"
+  [ -n "$(output MlflowAppArn)" ] || fail "this stack has no SageMaker MLflow App (EnableSageMaker=false or MlflowBackend=ecs); train with workflow 3 (ECS), or enable SageMaker first"
+  [ "$(output TrainingBackend)" = sagemaker ] || fail "training runs on ECS here: use workflow 3"
   "$PYTHON" "$ROOT/scripts/sagemaker_train.py" --stack "$STACK" --region "$AWS_REGION" \
     --image-tag "training-$TAG" --wait "$@"
 }
@@ -467,7 +501,7 @@ cmd_check_model() {
   local allow=(); [ "${ALLOW_SYNTHETIC:-}" = 1 ] && allow=(--allow-synthetic)
   "$PYTHON" "$ROOT/scripts/aws_published_model.py" --stack "$STACK" --region "$AWS_REGION" \
     ${MODEL_VERSION:+--version "$MODEL_VERSION"} "${allow[@]}" \
-    || fail "no approved published model to deploy. Run the pipeline workflow, then promote and approve, then run a full deploy"
+    || fail "no approved published model to deploy. Run workflow 3 (step train, then release), then run a full deploy in workflow 2"
 }
 
 cmd_publish() {
@@ -497,6 +531,53 @@ cmd_serve() {
   fi
   cmd_stack DeployScoringService=true "$image_param" \
     "ModelS3Uri=$(cat "$STATE/model_s3_uri")" "ModelSha256=$(cat "$STATE/model_sha256")"
+  ensure_live_serves_model
+}
+
+# The stack update changes the function ($LATEST) but SAM does not publish a new Lambda version when only a parameter value
+# changed (a new model, a renamed log group), so the `live` alias can keep serving the previous version: a release that
+# reports success while the old model answers (found on the first v2 to v3 release). After the update this checks which model
+# the live alias holds. When it is not the one just published: in an environment that shifts all at once (dev) it publishes a
+# version from $LATEST and moves the alias; where a canary protects traffic (staging, prod) it stops and says what to run.
+ensure_live_serves_model() {
+  [ "$SERVING_MODE" = lambda ] || return 0
+  local expected alias_arn function live latest version deployment
+  expected="$(cat "$STATE/model_sha256")"
+  alias_arn="$(output LiveAliasArn)"
+  [ -n "$alias_arn" ] || fail "the stack has no LiveAliasArn output, so the live alias cannot be checked; update the stack first"
+  function="$(printf '%s' "$alias_arn" | cut -d: -f7)"
+  latest="$(aws lambda get-function-configuration --function-name "$function" --query 'Environment.Variables.MODEL_SHA256' --output text)"
+  [ "$latest" = "$expected" ] || fail "the stack update did not put model ${expected:0:12} on $function (it has ${latest:0:12}); read the update's events"
+  live="$(aws lambda get-function-configuration --function-name "$function:live" --query 'Environment.Variables.MODEL_SHA256' --output text)"
+  if [ "$live" = "$expected" ]; then
+    echo "The live alias of $function serves model ${expected:0:12}."
+    return 0
+  fi
+  deployment="$(aws cloudformation describe-stacks --stack-name "$STACK" \
+    --query "Stacks[0].Parameters[?ParameterKey=='DeploymentType'].ParameterValue | [0]" --output text 2>/dev/null | sed 's/^None$//')"
+  if [ -n "$deployment" ] && [ "$deployment" != AllAtOnce ]; then
+    fail "the live alias of $function still serves model ${live:0:12}, not ${expected:0:12}, and this environment shifts traffic by canary ($deployment). To switch it now: aws lambda publish-version --function-name $function, then aws lambda update-alias --function-name $function --name live --function-version <that version>"
+  fi
+  echo "The live alias of $function serves model ${live:0:12}, not the published ${expected:0:12}: SAM published no new version. Publishing one and moving the alias."
+  version="$(aws lambda publish-version --function-name "$function" --query Version --output text)"
+  aws lambda update-alias --function-name "$function" --name live --function-version "$version" >/dev/null
+  live="$(aws lambda get-function-configuration --function-name "$function:live" --query 'Environment.Variables.MODEL_SHA256' --output text)"
+  [ "$live" = "$expected" ] || fail "moved the live alias to version $version but it serves model ${live:0:12}, not ${expected:0:12}"
+  echo "The live alias now points at version $version (model ${expected:0:12})."
+}
+
+# check-served: ask the live API which bundle it serves (signed GET /health, tried again while the model loads) and compare it with the
+# bundle just published. A smoke test that only checks "it answers" passes for the old model too.
+cmd_check_served() {
+  local expected health got
+  expected="$(cat "$STATE/model_sha256")"
+  health="$(cmd_call --retries 4 GET /health)"
+  got="$(printf '%s' "$health" | "$PYTHON" -c 'import json, sys; print(json.load(sys.stdin).get("bundle_sha256", ""))')"
+  case "$got" in
+    "$expected"*|"${expected:0:${#got}}") [ -n "$got" ] || fail "the live API reported no bundle_sha256" ;;
+    *) fail "the live API serves bundle ${got:0:12}, not the published ${expected:0:12}: the release did not switch the model" ;;
+  esac
+  echo "The live API serves the published bundle ${expected:0:12}."
 }
 
 cmd_call() {
@@ -520,7 +601,7 @@ cmd_pipeline() {
   local arn; arn="$(output PipelineArn)"; [ -n "$arn" ] || fail "stack has no pipeline (EnablePipeline=true)"
   # With MLflow on ECS the server and its database must be running; they are off unless someone started them.
   if [ "$(output MlflowBackend)" = ecs ]; then
-    cmd_power require-on --component mlflow || fail "start MLflow first: the power workflow with action start (or: $0 power start)"
+    cmd_power require-on --component mlflow || fail "start MLflow first: workflow 2 with action scale-up (or: $0 power start)"
   fi
   # DATA_SOURCE=synthetic|physionet|physionet-web  (physionet reads the copy made by `fetch-data`; physionet-web downloads over HTTPS)
   # PREPARE=true|false (false reuses the data already in S3)
@@ -575,7 +656,7 @@ cmd_pipeline_wait() {
 cmd_promote_task() {
   local tracking; tracking="$(output MlflowTrackingUri)"
   [ -n "$tracking" ] || fail "the stack has no MLflow server on ECS (MlflowBackend=ecs); use '$0 promote' for the SageMaker MLflow App"
-  cmd_power require-on --component mlflow || fail "start MLflow first: the power workflow with action start"
+  cmd_power require-on --component mlflow || fail "start MLflow first: workflow 2 with action scale-up"
   case "${MODEL_VERSION:-}" in ''|*[!0-9]*) fail "MODEL_VERSION must be a whole number" ;; esac
   [ -n "${REVIEWED_BY:-}" ] || fail "REVIEWED_BY is required (the workflow passes the GitHub user)"
   "$PYTHON" "$ROOT/scripts/aws_run_task.py" --stack "$STACK" --region "$AWS_REGION" --role approver \
@@ -585,12 +666,23 @@ cmd_promote_task() {
     --env "JOB_OUTPUT=s3://$(output ArtifactBucketName)/training-output/promote-$MODEL_VERSION-$(date +%s)/"
 }
 
+# require_prepared_data BUCKET FOLDER: stop early, with what to do, when the prepared data is not in S3 yet. A task that finds
+# an empty data channel fails only after it has started (monitor run 10: "no combined.parquet ... 0 file(s)").
+require_prepared_data() {
+  local bucket="$1" folder="$2" file missing=()
+  for file in combined.parquet splits.csv; do
+    aws s3api head-object --bucket "$bucket" --key "data/$folder/$file" >/dev/null 2>&1 || missing+=("$file")
+  done
+  [ "${#missing[@]}" = 0 ] || fail "s3://$bucket/data/$folder/ has no ${missing[*]} yet. Run workflow 3 with step train and wait until its prepare step has finished, then run this again."
+}
+
 # monitor-reference: build the Evidently reference (hospital A validation, frozen model) as a one-off task in the VPC.
 cmd_monitor_reference() {
   local tracking bucket; tracking="$(output MlflowTrackingUri)"; bucket="$(output ArtifactBucketName)"
   [ -n "$tracking" ] || tracking="$(output MlflowAppArn)"
   [ -n "$tracking" ] || fail "the stack has no MLflow output; deploy it first"
-  [ "$(output MlflowBackend)" != ecs ] || cmd_power require-on --component mlflow || fail "start MLflow first: the power workflow with action start"
+  [ "$(output MlflowBackend)" != ecs ] || cmd_power require-on --component mlflow || fail "start MLflow first: workflow 2 with action scale-up"
+  require_prepared_data "$bucket" "${DATA_FOLDER:-physionet}"
   "$PYTHON" "$ROOT/scripts/aws_run_task.py" --stack "$STACK" --region "$AWS_REGION" --role task \
     --image-tag "training-$TAG" --family monitor-reference \
     --env HP_mode=monitor_reference --env "HP_mlflow_tracking_uri=$tracking" --env "HP_publish_bucket=$bucket" \
@@ -660,6 +752,25 @@ cmd_destroy() {
   "$PYTHON" "$ROOT/scripts/aws_teardown.py" "${extra[@]}" --yes --confirm "$CONFIRM_DESTROY"
 }
 
+# resolve_image_tag: a commit that changed nothing that goes into an image (workflows, docs, tests, templates) reuses the images
+# of the newest commit that has all of them, instead of building identical ones under a new tag. REUSE_IMAGES=yes turns it on
+# (the workflows do; a local run keeps the tag of its own commit). It only picks the tag, so it can never fail a command:
+# any problem leaves TAG as it was. Needs the full git history (fetch-depth: 0).
+resolve_image_tag() {
+  [ "${REUSE_IMAGES:-no}" = yes ] || return 0
+  local head chosen scoring=()
+  head="${GITHUB_SHA:-$(git -C "$ROOT" rev-parse HEAD)}"
+  [ "$TAG" = "$head" ] || return 0   # a tag chosen by hand stays
+  [ "$SERVING_MODE" != fargate ] || scoring=(--scoring)
+  chosen="$("$PYTHON" "$ROOT/scripts/aws_image_tag.py" resolve --stack "$STACK" --region "$AWS_REGION" --head "$head" ${scoring[@]+"${scoring[@]}"} || true)"
+  [ -z "$chosen" ] || TAG="$chosen"
+  export TAG
+}
+
+case "${1:-}" in
+  images|stack|stack-and-images|retrain|serve|publish|verify|demo|monitor-reference|monitor-report|promote-task|approve-run|pipeline|train|promote) resolve_image_tag ;;
+esac
+
 case "${1:-}" in
   validate) cmd_validate ;;
   verify) shift; cmd_verify "$@" ;;
@@ -668,6 +779,7 @@ case "${1:-}" in
   stack) shift; cmd_stack "$@" ;;
   outputs) cmd_outputs ;;
   images) cmd_images ;;
+  stack-and-images) cmd_stack_and_images ;;
   data) shift; cmd_data "$@" ;;
   fetch-data) cmd_fetch_data ;;
   train) shift; cmd_train "$@" ;;
@@ -679,6 +791,9 @@ case "${1:-}" in
   retrain) cmd_retrain ;;
   publish) cmd_publish ;;
   serve) cmd_serve ;;
+  check-served) cmd_check_served ;;
+  drift) cmd_drift ;;
+  ensure-live) ensure_live_serves_model ;;
   call) shift; cmd_call "$@" ;;
   power) shift; cmd_power "$@" ;;
   demo) cmd_demo ;;

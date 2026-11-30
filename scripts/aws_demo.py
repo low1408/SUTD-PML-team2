@@ -73,7 +73,7 @@ def run(session, stack: str, region: str, *, split: str, beds: int, seed: int, d
     outputs = {o["OutputKey"]: o["OutputValue"] for o in described.get("Outputs", [])}
     api, bucket = outputs.get("ApiBaseUrl"), outputs.get("ArtifactBucketName")
     if not api or not bucket:
-        raise ValueError("the stack has no scoring endpoint yet: run the deploy workflow with steps 'full deploy' first")
+        raise ValueError("the stack has no scoring endpoint yet: run workflow 2 with action deploy (mode full deploy) first")
     health = signed_health(session, region)(api.rstrip("/") + "/health")
     out(f"Serving {health.get('model_name')} version {health.get('model_version')} "
         f"(bundle {str(health.get('bundle_sha256'))[:12]}, synthetic={health.get('synthetic_model')})")
@@ -162,7 +162,7 @@ def traffic(session, stack: str, region: str, *, split: str, stays: int, seed: i
     outputs = {o["OutputKey"]: o["OutputValue"] for o in described.get("Outputs", [])}
     api, bucket = outputs.get("ApiBaseUrl"), outputs.get("ArtifactBucketName")
     if not api or not bucket:
-        raise ValueError("the stack has no scoring endpoint yet: run the deploy workflow first")
+        raise ValueError("the stack has no scoring endpoint yet: run workflow 2 with action deploy first")
     health = signed_health(session, region)(api.rstrip("/") + "/health")
     out(f"Serving {health.get('model_name')} version {health.get('model_version')} "
         f"(bundle {str(health.get('bundle_sha256'))[:12]}, synthetic={health.get('synthetic_model')})")

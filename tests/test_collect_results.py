@@ -216,18 +216,21 @@ if __name__ == "__main__":
 class WorkflowTests(unittest.TestCase):
     def setUp(self):
         import yaml
-        self.workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "collect-results.yml").read_text(encoding="utf-8"))
+        self.workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "3-train-and-release.yml").read_text(encoding="utf-8"))
         self.steps = self.workflow["jobs"]["collect"]["steps"]
-        self.text = (ROOT / ".github" / "workflows" / "collect-results.yml").read_text(encoding="utf-8")
+        self.text = (ROOT / ".github" / "workflows" / "3-train-and-release.yml").read_text(encoding="utf-8")
 
     def test_it_is_started_by_hand_only_and_can_do_a_dry_run(self):
         self.assertEqual(list(self.workflow[True]), ["workflow_dispatch"])
         inputs = self.workflow[True]["workflow_dispatch"]["inputs"]
-        self.assertIs(inputs["dry_run"]["default"], False)
-        self.assertIs(inputs["include_failure_examples"]["default"], False)
+        self.assertIn("collect-results", inputs["step"]["options"])
+        self.assertIs(inputs["collect_dry_run"]["default"], False)
+        self.assertNotIn("collect_failure_examples", inputs)     # the failure examples show individual stays: never from the form
 
     def test_it_can_push_and_open_a_pull_request_but_keeps_the_keyless_aws_login(self):
-        permissions = self.workflow["permissions"]
+        # Only this job may write; the other jobs of the workflow keep read-only access (workflow level).
+        self.assertEqual(self.workflow["permissions"]["contents"], "read")
+        permissions = self.workflow["jobs"]["collect"]["permissions"]
         self.assertEqual((permissions["contents"], permissions["pull-requests"], permissions["id-token"]), ("write", "write", "write"))
         self.assertNotIn("secrets.AWS", self.text)
 
@@ -243,7 +246,7 @@ class WorkflowTests(unittest.TestCase):
     def test_nothing_is_committed_on_a_dry_run(self):
         by_name = {s["name"]: s for s in self.steps if "name" in s}
         for name in ("Check what changed before committing", "Commit, push and open the pull request"):
-            self.assertEqual(by_name[name]["if"], "inputs.dry_run != true")
+            self.assertEqual(by_name[name]["if"], "inputs.collect_dry_run != true")
 
     def test_the_collection_runs_before_the_commit(self):
         names = [s.get("name", "") for s in self.steps]

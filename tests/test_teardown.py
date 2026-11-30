@@ -162,6 +162,24 @@ class TeardownTests(unittest.TestCase):
         self.assertIn(("delete_repository", {"repositoryName": "sepsis-dev/training", "force": True}), removed)
         self.assertEqual([kw["KeyId"] for m, kw in removed if m == "schedule_key_deletion"], ["key-1"])
 
+    def test_log_groups_that_carry_a_stack_id_and_the_old_fixed_one_are_all_found(self):
+        existing = ["/aws/lambda/sepsis-dev-scoring", "/aws/lambda/sepsis-dev-scoring-1111-2222", "/aws/lambda/sepsis-dev-drift-3333",
+                    "/aws/lambda/sepsis-dev-scoring2", "/aws/lambda/sepsis-dev2-scoring-4444", "/sepsis-dev/scoring-api",
+                    "/sepsis-dev/scoring-api-5555", "/sepsis-dev/scoring-apis"]
+
+        def describe(logGroupNamePrefix):
+            return {"logGroups": [{"logGroupName": n} for n in existing if n.startswith(logGroupNamePrefix)]}
+
+        def absent(*_a, **_k):
+            raise Exception("ResourceNotFoundException")
+        clients = {"sts": Namespace(get_caller_identity=lambda: {"Account": "1"}), "s3": Namespace(head_bucket=absent),
+                   "ecr": Namespace(describe_repositories=absent), "dynamodb": Namespace(describe_table=absent),
+                   "logs": Namespace(describe_log_groups=describe), "kms": Namespace(get_paginator=absent)}
+        found = [name for kind, name in teardown.leftovers(clients, "sepsis-dev", "ap-southeast-2") if kind == "AWS::Logs::LogGroup"]
+        self.assertEqual(sorted(found), [
+            "/aws/lambda/sepsis-dev-drift-3333", "/aws/lambda/sepsis-dev-scoring", "/aws/lambda/sepsis-dev-scoring-1111-2222",
+            "/sepsis-dev/scoring-api", "/sepsis-dev/scoring-api-5555"])
+
     def test_validation_failures_come_from_describe_events(self):
         spec = importlib.util.spec_from_file_location("aws_stack_failures", ROOT / "scripts" / "aws_stack_failures.py")
         failures = importlib.util.module_from_spec(spec)
@@ -191,19 +209,23 @@ class TeardownTests(unittest.TestCase):
         script = (ROOT / "scripts" / "aws_deploy.sh").read_text(encoding="utf-8")
         self.assertIn("validate-template", script)
         self.assertIn("--no-execute-changeset", script)
-        workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "deploy.yml").read_text(encoding="utf-8"))
-        names = [step.get("name", "") for step in workflow["jobs"]["deploy"]["steps"]]
+        workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "2-env-lifecycle.yml").read_text(encoding="utf-8"))
+        names = [step.get("name", "") for step in workflow["jobs"]["deploy-stack"]["steps"]]
         validate = next(i for i, n in enumerate(names) if n.startswith("Validate the templates"))
-        stack = names.index("Stack and images")
+        stack = names.index("Images and stack")
         self.assertLess(validate, stack)
 
     def test_script_and_workflow_require_confirmation(self):
         script = (ROOT / "scripts" / "aws_deploy.sh").read_text(encoding="utf-8")
         self.assertIn("CONFIRM_DESTROY", script)
-        workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "teardown.yml").read_text(encoding="utf-8"))
+        workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "2-env-lifecycle.yml").read_text(encoding="utf-8"))
         inputs = workflow[True]["workflow_dispatch"]["inputs"]
-        self.assertEqual(inputs["scope"]["default"], "plan only")
-        self.assertEqual(inputs["scope"]["options"], ["plan only", "stack only", "everything"])
+        self.assertEqual(inputs["teardown_confirm"]["default"], "")      # empty = only list what would go
+        text = " ".join(step.get("run", "") for step in workflow["jobs"]["teardown"]["steps"])
+        self.assertIn('"sepsis-$ENVIRONMENT") scope="stack only"', text)
+        self.assertIn('"sepsis-$ENVIRONMENT everything") scope="everything"', text)
+        self.assertIn("Nothing was changed", text)                       # anything else is refused
+        self.assertEqual(inputs["action"]["default"], "status")             # nothing destructive is the default
         self.assertEqual(workflow["jobs"]["teardown"]["environment"], "${{ inputs.environment }}")
         self.assertEqual(workflow["permissions"]["id-token"], "write")
 

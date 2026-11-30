@@ -282,7 +282,7 @@ class MlflowOnEcsTests(unittest.TestCase):
         lock = (ROOT / "requirements" / "tools.txt").read_text(encoding="utf-8")
         for package in ("mlflow==", "psycopg2-binary==", "evidently=="):
             self.assertIn(package, lock)
-        ci = (ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
+        ci = (ROOT / ".github" / "workflows" / "1-ci-build.yml").read_text(encoding="utf-8")
         self.assertIn("scoring lambda training tools", ci)
 
 
@@ -333,14 +333,16 @@ class EvidentlyOnEcsTests(unittest.TestCase):
         self.assertEqual(dev["EnableEvidently"], "true")
 
     def test_the_monitor_workflow_is_manual_and_uses_the_two_commands(self):
-        workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "monitor.yml").read_text(encoding="utf-8"))
+        workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "4-demo-and-monitor.yml").read_text(encoding="utf-8"))
         self.assertEqual(set(workflow[True]), {"workflow_dispatch"})
-        self.assertEqual(workflow[True]["workflow_dispatch"]["inputs"]["action"]["options"], ["report", "reference"])
-        text = (ROOT / ".github" / "workflows" / "monitor.yml").read_text(encoding="utf-8")
+        options = workflow[True]["workflow_dispatch"]["inputs"]["step"]["options"]
+        self.assertTrue({"monitor-reference", "monitor-report", "all"} <= set(options))
+        text = (ROOT / ".github" / "workflows" / "4-demo-and-monitor.yml").read_text(encoding="utf-8")
         self.assertIn("monitor-reference", text)
         self.assertIn("monitor-report", text)
-        for step in workflow["jobs"]["monitor"]["steps"]:
-            self.assertNotIn("${{ inputs.", step.get("run", ""))
+        for job in ("reference", "report"):
+            for step in workflow["jobs"][job]["steps"]:
+                self.assertNotIn("${{ inputs.", step.get("run", ""))
         script = (ROOT / "scripts" / "aws_deploy.sh").read_text(encoding="utf-8")
         self.assertIn("monitor-reference) cmd_monitor_reference", script)
         self.assertIn("monitor-report) cmd_monitor_report", script)
@@ -364,4 +366,4 @@ class FailFastTests(unittest.TestCase):
         self.assertIn('outputs.get("ServingMode", "lambda")', (ROOT / "scripts" / "aws_verify.py").read_text(encoding="utf-8"))
 
     def test_the_deploy_workflow_builds_the_images_side_by_side(self):
-        self.assertIn('IMAGES_PARALLEL: "1"', (ROOT / ".github" / "workflows" / "deploy.yml").read_text(encoding="utf-8"))
+        self.assertIn('IMAGES_PARALLEL: "1"', (ROOT / ".github" / "workflows" / "2-env-lifecycle.yml").read_text(encoding="utf-8"))
