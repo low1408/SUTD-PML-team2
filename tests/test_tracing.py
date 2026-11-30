@@ -29,6 +29,20 @@ class OffByDefaultTests(unittest.TestCase):
         with tracing.command_span("noop", {"a": 1}):
             pass
 
+    def test_a_server_the_project_rules_do_not_allow_leaves_tracing_off(self):
+        with mock.patch.dict(os.environ, {"MLFLOW_TRACKING_URI": "http://52.95.110.1:5000"}):
+            os.environ.pop("SEPSIS_MLFLOW_HOSTS", None)
+            self.assertFalse(tracing.setup_tracing())
+        self.assertFalse(tracing.enabled())
+
+    @unittest.skipUnless(HAVE_MLFLOW, "needs the tracking extra")
+    def test_a_team_server_named_in_sepsis_mlflow_hosts_is_accepted(self):
+        env = {"MLFLOW_TRACKING_URI": "http://52.95.110.1:5000", "SEPSIS_MLFLOW_HOSTS": "52.95.110.1"}
+        with mock.patch.dict(os.environ, env):
+            with mock.patch("mlflow.set_tracking_uri"), mock.patch("mlflow.set_experiment") as experiment:
+                self.assertTrue(tracing.setup_tracing())
+        experiment.assert_called_once_with("my-experiment")
+
     def test_a_broken_tracking_setup_is_reported_not_raised(self):
         with mock.patch.dict(os.environ, {"MLFLOW_TRACKING_URI": "sqlite:///"}):
             with mock.patch.dict("sys.modules", {"mlflow": None}):   # mlflow cannot be imported

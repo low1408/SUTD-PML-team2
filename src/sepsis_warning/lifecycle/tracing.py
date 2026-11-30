@@ -1,6 +1,7 @@
 """MLflow tracing for the scoring API and the command line. Off unless ``MLFLOW_TRACKING_URI`` is set.
 
-    export MLFLOW_TRACKING_URI=http://<mlflow host>:5000      # where the traces go
+    export MLFLOW_TRACKING_URI=http://<mlflow host>:5000      # where the traces go (the project's tracking-URI rule applies)
+    export SEPSIS_MLFLOW_HOSTS=<public host>                  # only for a team server on a public address
     export MLFLOW_EXPERIMENT_NAME=my-experiment               # optional; this is the default
 
 ``setup_tracing`` points MLflow at that server and experiment. ``traced`` wraps a function in a span, and ``command_span`` wraps a
@@ -29,6 +30,9 @@ def setup_tracing(experiment: str | None = None) -> bool:
     try:
         import mlflow
 
+        from .tracking import check_tracking_uri
+
+        check_tracking_uri(uri)   # the project's rule: local stores, its own ECS server or MLflow App; others need approval
         mlflow.set_tracking_uri(uri)
         mlflow.set_experiment(experiment or os.environ.get("MLFLOW_EXPERIMENT_NAME") or EXPERIMENT)
     except Exception as error:  # noqa: BLE001  a tracking problem must not stop scoring or a command
