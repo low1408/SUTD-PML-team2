@@ -1,5 +1,5 @@
 {
-  "run_dir": "/tmp/sepsis-ecs-pxth54n1/model",
+  "run_dir": "/tmp/sepsis-ecs-u4z_pdo2/model",
   "seed": 42,
   "bootstrap_draws": 200,
   "selected_model": "random_forest",
@@ -107,7 +107,7 @@
       "title": "Hyperparameter search",
       "shows": "Cross-validated average precision of every configuration tried, with the reference and best marked.",
       "made_from": [
-        "/tmp/sepsis-ecs-pxth54n1/input/data/config/tuning_results.csv"
+        "/tmp/sepsis-ecs-u4z_pdo2/input/data/config/tuning_results.csv"
       ],
       "recreate": "python -m sepsis_warning model-report --run artifacts/real --output reports/results --tuning artifacts/tuning --bootstrap 200",
       "contains_stay_level_data": false

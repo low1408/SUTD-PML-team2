@@ -7,7 +7,7 @@
       "random_state": null,
       "strategy": "prior"
     },
-    "fit_seconds": 0.091,
+    "fit_seconds": 0.034,
     "loss_history": null
   },
   "logistic_regression": {
@@ -30,7 +30,7 @@
       "verbose": 0,
       "warm_start": false
     },
-    "fit_seconds": 48.568,
+    "fit_seconds": 93.812,
     "loss_history": null
   },
   "random_forest": {
@@ -57,7 +57,7 @@
       "verbose": 0,
       "warm_start": false
     },
-    "fit_seconds": 162.158,
+    "fit_seconds": 135.923,
     "loss_history": null
   },
   "hist_gradient_boosting": {
@@ -86,7 +86,7 @@
       "verbose": 0,
       "warm_start": false
     },
-    "fit_seconds": 87.239,
+    "fit_seconds": 56.163,
     "loss_history": null
   }
 }
