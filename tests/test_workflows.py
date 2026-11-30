@@ -104,7 +104,7 @@ class SharedPiecesTests(unittest.TestCase):
         text = " ".join(step["run"] for step in action["runs"]["steps"])
         self.assertIn("aws_deploy.sh publish", text)
         self.assertIn("aws_deploy.sh serve", text)
-        self.assertIn("call --retries 4 GET /health", text)
+        self.assertIn("aws_deploy.sh check-served", text)   # asks the live API for its bundle hash (retrying while the model loads)
         for name in ("2-env-lifecycle.yml", "3-train-and-release.yml"):
             uses = [str(step.get("uses", "")) for step in steps_of(load(name))]
             self.assertIn("./.github/actions/serve-model", uses, name)

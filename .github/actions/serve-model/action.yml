@@ -30,6 +30,6 @@ runs:
     - name: Smoke test the deployed API
       shell: bash
       run: |
-        bash scripts/aws_deploy.sh call --retries 4 GET /health
+        bash scripts/aws_deploy.sh check-served
         bash scripts/aws_deploy.sh call POST /predict \
           '{"stays": [{"patient_id": "smoke-1", "hours": [{"ICULOS": 1, "HR": 92}, {"ICULOS": 2, "HR": 118}]}]}'
