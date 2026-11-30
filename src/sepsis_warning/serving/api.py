@@ -26,6 +26,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, create_model
 
+from ..lifecycle.tracing import setup_tracing
 from .service import (
     INPUT_COLUMNS,
     MAX_BODY_BYTES,
@@ -128,6 +129,7 @@ def create_app(service: ScoringService, model_card: dict | None = None, telemetr
     )
     if telemetry is not None:
         service.on_prediction = telemetry.prediction
+    setup_tracing()   # spans for /predict and /score go to MLFLOW_TRACKING_URI when it is set; otherwise nothing changes
 
     @app.middleware("http")
     async def observe(request: Request, call_next):
