@@ -37,6 +37,7 @@ HARD_LIMITS = {
 # Everything else measured is a concentration, count or time and cannot be negative.
 NON_NEGATIVE_EXCEPT = {"BaseExcess", "HospAdmTime"}
 MAX_WARNINGS = 20
+WARNINGS_PER_COLUMN = 3   # range_problems lists at most this many odd readings per column
 
 
 def range_problems(frame: pd.DataFrame) -> tuple[list[str], list[str]]:
@@ -57,7 +58,7 @@ def range_problems(frame: pd.DataFrame) -> tuple[list[str], list[str]]:
         if name in REVIEW_LIMITS and not bad.any():
             low, high = REVIEW_LIMITS[name]
             odd = values.notna() & ((values < low) | (values > high))
-            for row in np.flatnonzero(odd.to_numpy())[:3]:
+            for row in np.flatnonzero(odd.to_numpy())[:WARNINGS_PER_COLUMN]:
                 warnings.append(f"hours[{row}].{name}={values.iloc[row]:g} is outside the review range "
                                 f"{low:g} to {high:g}")
     return errors, warnings[:MAX_WARNINGS]

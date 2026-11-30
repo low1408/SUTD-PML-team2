@@ -57,13 +57,14 @@ def _s3(client=None):
 
 def extract(snapshot_json: dict) -> dict:
     """The numbers worth keeping from an Evidently snapshot: drifted share and per column value and verdict."""
-    summary = {"drifted_columns": None, "drifted_share": None, "columns": {}}
+    summary = {"drifted_columns": None, "drifted_share": None, "drift_share_limit": 0.5, "columns": {}}
     for metric in snapshot_json.get("metrics", []):
         config = metric.get("config", {})
         kind = str(config.get("type", "")).rsplit(":", 1)[-1]
         if kind == "DriftedColumnsCount":
             value = metric["value"]
             summary["drifted_columns"], summary["drifted_share"] = float(value["count"]), float(value["share"])
+            summary["drift_share_limit"] = float(config.get("drift_share", 0.5))
         elif kind == "ValueDrift":
             value, threshold, method = float(metric["value"]), float(config.get("threshold", 0.05)), str(config.get("method", ""))
             # p-value tests drift below the threshold; distance measures drift at or above it.
@@ -72,14 +73,29 @@ def extract(snapshot_json: dict) -> dict:
     return summary
 
 
+def snapshot_labels(summary: dict, bundle: str = "") -> tuple[list[str], dict[str, str]]:
+    """Tags and metadata that let a person filter the workspace's runs. Counts, rates and a bundle prefix only."""
+    share, limit = summary.get("drifted_share"), summary.get("drift_share_limit", 0.5)
+    detected = share is not None and share >= limit
+    tags = [f"drift:{'detected' if detected else 'none'}"]
+    if bundle:
+        tags.insert(0, f"bundle:{bundle[:12]}")
+    ratio, score = summary["alert_rate"]["ratio"], summary.get("score_drift")
+    values = {"rows_current": summary["rows"]["current"], "rows_reference": summary["rows"]["reference"],
+              "alert_rate_ratio": ratio, "score_drift_value": score["value"] if score else None, "drifted_share": share}
+    return tags, {key: (f"{value:.6g}" if isinstance(value, float) else str(value))
+                  for key, value in values.items() if value is not None}
+
+
 def compare(reference: pd.DataFrame, current: pd.DataFrame, output: Path, workspace: Path | None = None,
-            run_name: str = "") -> dict:
+            run_name: str = "", bundle: str = "") -> dict:
     """Run the drift preset; write ``report.html`` and ``metrics.json`` into ``output``; optionally add to a workspace."""
     from evidently import DataDefinition, Dataset, Report
+    from evidently.metrics import RowCount
     from evidently.presets import DataDriftPreset
 
     definition = DataDefinition(numerical_columns=NUMERIC, categorical_columns=FLAGS + MISSING)
-    snapshot = Report([DataDriftPreset()]).run(Dataset.from_pandas(current[COLUMNS], data_definition=definition),
+    snapshot = Report([DataDriftPreset(), RowCount()]).run(Dataset.from_pandas(current[COLUMNS], data_definition=definition),
                                                Dataset.from_pandas(reference[COLUMNS], data_definition=definition))
     output.mkdir(parents=True, exist_ok=True)
     snapshot.save_html(str(output / "report.html"))
@@ -93,11 +109,12 @@ def compare(reference: pd.DataFrame, current: pd.DataFrame, output: Path, worksp
     })
     (output / "metrics.json").write_text(json.dumps(summary, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     if workspace is not None:
-        add_to_workspace(workspace, snapshot, run_name)
+        add_to_workspace(workspace, snapshot, run_name, *snapshot_labels(summary, bundle))
     return summary
 
 
-def add_to_workspace(workspace: Path, snapshot, run_name: str = "") -> None:
+def add_to_workspace(workspace: Path, snapshot, run_name: str = "", tags: list[str] | None = None,
+                     metadata: dict[str, str] | None = None) -> None:
     from evidently.ui.workspace import Workspace
 
     workspace.mkdir(parents=True, exist_ok=True)
@@ -105,24 +122,50 @@ def add_to_workspace(workspace: Path, snapshot, run_name: str = "") -> None:
     found = ws.search_project(PROJECT_NAME)
     project = found[0] if found else ws.create_project(PROJECT_NAME)
     ensure_dashboard(project)
+    # Evidently 0.7 takes tags and metadata when a report runs, not in add_run, and the drift verdict that fills them is only
+    # known afterwards, so they are put on the finished snapshot before it is saved.
+    snapshot._tags.extend(tags or [])           # pylint: disable=protected-access
+    snapshot._metadata.update(metadata or {})   # pylint: disable=protected-access
     ws.add_run(project.id, snapshot, name=run_name or None)
 
 
-def ensure_dashboard(project) -> None:
-    """Give the project's Dashboard tab panels. A new project has none and the UI says the dashboard is empty."""
+def dashboard_panels() -> list:
+    """The Dashboard tab's panels, in order. ``metric_labels`` are matched against each metric's own parameters:
+    ``value_type`` for the drifted-columns count, ``column`` for a column's drift, none for the row count."""
     from evidently.sdk.models import PanelMetric
     from evidently.sdk.panels import counter_panel, line_plot_panel
 
-    if any(tab.panels for tab in project.dashboard.model().tabs):
-        return
-    drifted = "evidently:metric_v2:DriftedColumnsCount"
+    drifted, value_drift, rows = ("evidently:metric_v2:DriftedColumnsCount", "evidently:metric_v2:ValueDrift",
+                                  "evidently:metric_v2:RowCount")
     share = PanelMetric(legend="share of columns", metric=drifted, metric_labels={"value_type": "share"})
     count = PanelMetric(legend="columns", metric=drifted, metric_labels={"value_type": "count"})
-    project.dashboard.add_panel(counter_panel(title="Share of drifted columns (latest run)", size="half", values=[share],
-                                              aggregation="last"))
-    project.dashboard.add_panel(counter_panel(title="Drifted columns (latest run)", size="half", values=[count], aggregation="last"))
-    project.dashboard.add_panel(line_plot_panel(title="Share of drifted columns over runs", size="full", values=[share]))
-    project.save()
+    analyzed = PanelMetric(legend="rows", metric=rows, metric_labels={})
+    score = PanelMetric(legend="probability", metric=value_drift, metric_labels={"column": "probability"})
+    flags = [PanelMetric(legend=name, metric=value_drift, metric_labels={"column": name}) for name in ("new_alert", "above_threshold")]
+    return [
+        counter_panel(title="Share of drifted columns (latest run)", size="half", values=[share], aggregation="last"),
+        counter_panel(title="Drifted columns (latest run)", size="half", values=[count], aggregation="last"),
+        counter_panel(title="Rows analyzed (latest run)", size="half", values=[analyzed],
+                      aggregation="last"),
+        counter_panel(title="Score drift (probability, latest run)", size="half", values=[score], aggregation="last"),
+        line_plot_panel(title="Share of drifted columns over runs", size="full", values=[share]),
+        line_plot_panel(title="Score drift (probability)", size="full", values=[score]),
+        line_plot_panel(title="Alert & threshold drift", size="full", values=flags),
+    ]
+
+
+def ensure_dashboard(project) -> None:
+    """Give the project's Dashboard tab its panels, adding only the ones whose title is missing.
+
+    A new project has none and the UI says the dashboard is empty. A project made by an earlier version has only the first
+    three, so it gets the newer panels without being recreated and without duplicating the old ones.
+    """
+    present = {panel.title for panel in project.dashboard.model().panels}
+    missing = [panel for panel in dashboard_panels() if panel.title not in present]
+    for panel in missing:
+        project.dashboard.add_panel(panel)
+    if missing:
+        project.save()
 
 
 def cloudwatch_metrics(summary: dict, environment: str) -> list[dict]:
@@ -229,7 +272,8 @@ def report(bucket: str, days: int, environment: str, now: datetime.datetime | No
         temp = Path(temp)
         workspace = temp / "workspace"
         sync_down(s3, bucket, WORKSPACE_PREFIX, workspace)        # add to the existing history, not a fresh one
-        summary = compare(reference, current, temp / "report", workspace, run_name=f"{stamp} bundle {bundle[:12]}")
+        summary = compare(reference, current, temp / "report", workspace, run_name=f"{stamp} bundle {bundle[:12]}",
+                          bundle=bundle)
         summary["bundle"] = bundle[:12]
         (temp / "report" / "metrics.json").write_text(json.dumps(summary, indent=2, allow_nan=False) + "\n", encoding="utf-8")
         sync_up(s3, bucket, f"reports/monitoring/{stamp}", temp / "report")

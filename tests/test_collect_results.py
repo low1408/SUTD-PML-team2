@@ -141,6 +141,15 @@ class ScrubTests(unittest.TestCase):
         self.assertIn("<aws-account>", text)
         self.assertIn("1234567890123", text)   # thirteen digits are not an account id
 
+    def test_fractional_digits_of_a_number_are_not_an_account_id(self):
+        # 28939.541666666668 has twelve digits after the point; they must survive.
+        text = cr.scrub('{"days": 28939.541666666668, "x": 0.123456789012, "arn": "arn:aws:iam::' + ACCOUNT + ':root"}', BUCKET)
+        self.assertIn("28939.541666666668", text)
+        self.assertIn("0.123456789012", text)
+        self.assertNotIn(ACCOUNT, text)
+        self.assertEqual(cr.scrub(f"id={ACCOUNT},{ACCOUNT}.", BUCKET), "id=<aws-account>,<aws-account>.")
+        self.assertEqual(json.loads(cr.scrub('{"v": 28939.541666666668}', BUCKET))["v"], 28939.541666666668)
+
 
 class CollectTests(unittest.TestCase):
     def test_it_writes_the_allowed_files_scrubbed_and_nothing_else(self):
