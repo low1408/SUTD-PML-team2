@@ -25,6 +25,7 @@ import os
 import platform
 import re
 import subprocess
+import warnings
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -37,10 +38,39 @@ PACKAGES = ["numpy", "pandas", "scipy", "scikit-learn", "joblib", "pyarrow"]
 # metrics.json is logged as selection_metrics.json, without held-out results.
 LOGGABLE_ARTIFACTS = {"config.json", "selection_metrics.json", "validation_models.csv",
                       "run_metadata.json", "candidate_details.json", "manifest.json",
-                      "extreme_value_review_train.csv"}
+                      "extreme_value_review_train.csv",
+                      # Grouped permutation importance (measurement groups, no stay ids) and the validation threshold
+                      # sweep (one aggregate row per threshold) of the selected model.
+                      "feature_importance.csv", "validation_threshold_sweep.csv"}
+# Files that must never reach MLflow, by name: stay-level, split membership or executable. Tests assert this list.
+NEVER_LOGGED = frozenset({"held_out_predictions.csv", "validation_scores.csv", "validation_predictions.csv",
+                          "split_manifest.csv", "replay.html", "model.joblib", "fig_failure_examples.png"})
+# `model-report` output that is aggregate and may be attached to the run it describes. fig_failure_examples.png shows
+# individual stays and is deliberately not here.
+SELECTION_REPORT_FILES = ("metrics_table.md", "metrics_table.csv", "subgroup_table.md", "subgroup_table.csv",
+                          "feature_importance.md", "fig_pr_curves.png", "fig_calibration.png", "fig_feature_importance.png")
+EVALUATION_REPORT_FILES = ("test_metrics_table.md", "test_metrics_table.csv")
+RUN_POINTER = "mlflow_run.json"
 DEFAULT_TRACKING_URI = "sqlite:///artifacts/mlflow.db"
 SELECTION_EXPERIMENT = "sepsis-warning-selection"
 TUNING_EXPERIMENT = "sepsis-warning-tuning"
+EVALUATION_EXPERIMENT_NAME = "sepsis-warning-evaluation"
+MONITORING_EXPERIMENT = "sepsis-warning-monitoring"
+# Shown as the experiment description in the MLflow UI, and a guard on what each experiment may hold.
+EXPERIMENT_DESCRIPTIONS = {
+    TUNING_EXPERIMENT: (
+        "Hyperparameter search. Cross-validation on the TRAINING split only (stays kept whole in a fold); the calibration, "
+        "validation and test splits are never read. One parent run per search, one nested run per configuration."),
+    SELECTION_EXPERIMENT: (
+        "Model selection and registration. Candidate models are fitted on the training split, calibrated on the calibration "
+        "split and compared on the VALIDATION split only. Aggregate files only; no held-out test results, no patient rows."),
+    EVALUATION_EXPERIMENT_NAME: (
+        "Frozen evaluation. Each registered model version is scored ONCE on the internal test split and on hospital B "
+        "(external test). Aggregate metrics only; patient-level predictions stay local and are never logged."),
+    MONITORING_EXPERIMENT: (
+        "Aggregate drift summaries of the serving prediction log against the model's reference (rows, drifted share, score "
+        "drift, alert-rate ratio). No patient rows."),
+}
 # Aggregate files from `tune`: scores per configuration, never patient-level rows.
 TUNING_ARTIFACTS = ("tuning_results.csv", "tuning_best.json", "tuned_models.toml")
 
@@ -257,6 +287,127 @@ def prepare_store(tracking_uri: str, experiment: str, mlflow_module):
             mlflow_module.get_experiment_by_name(experiment) is None:
         mlflow_module.create_experiment(experiment, artifact_location=root)
     mlflow_module.set_experiment(experiment)
+    _describe_experiment(experiment, mlflow_module)
+
+
+def _describe_experiment(experiment: str, mlflow_module) -> None:
+    """Give a project experiment its description once, when it has none. A store that cannot take it is left as is."""
+    text = EXPERIMENT_DESCRIPTIONS.get(experiment)
+    if not text or not hasattr(mlflow_module, "set_experiment_tag") or not hasattr(mlflow_module, "get_experiment_by_name"):
+        return
+    try:
+        found = mlflow_module.get_experiment_by_name(experiment)
+        if found is None or (getattr(found, "tags", None) or {}).get("mlflow.note.content"):
+            return
+        mlflow_module.set_experiment_tag("mlflow.note.content", text)
+        mlflow_module.set_experiment_tag("research_only", "true")
+    except Exception:  # noqa: BLE001  a description is a convenience, never a reason to stop a run
+        return
+
+
+def split_dataset_spec(name: str, context: str, *, stays: int | None, hours: int | None, data_mode: str,
+                       source_parquet_sha256: str | None = None, splits_csv_sha256: str | None = None,
+                       source: str | None = None) -> dict:
+    """A split described by counts and hashes only, for ``log_datasets``."""
+    return {"name": name, "context": context, "stays": stays, "hours": hours, "data_mode": data_mode,
+            "source_parquet_sha256": source_parquet_sha256 or "", "splits_csv_sha256": splits_csv_sha256 or "",
+            "source": source}
+
+
+def log_datasets(mlflow_module, specs: list[dict]) -> int:
+    """Record each split in the run's Datasets column: name, stay and hour counts, data mode and the data hashes.
+
+    The dataset behind each entry is a one-row summary table, never patient rows. Returns how many were logged; a store
+    or an MLflow without dataset inputs simply gets none.
+    """
+    if not hasattr(mlflow_module, "log_input"):
+        return 0
+    try:
+        from mlflow.data import from_pandas
+    except ImportError:
+        return 0
+    logged = 0
+    for spec in specs:
+        stays, hours = spec.get("stays"), spec.get("hours")
+        if stays is None and hours is None:
+            continue
+        table = pd.DataFrame([{"split": spec["name"], "stays": float(stays or 0), "hours": float(hours or 0),
+                               "data_mode": spec["data_mode"]}])
+        digest = hashlib.sha256("|".join(str(spec.get(key)) for key in (
+            "name", "stays", "hours", "data_mode", "source_parquet_sha256", "splits_csv_sha256")).encode()).hexdigest()[:16]
+        source = spec.get("source") or f"file:///sepsis-warning/splits/{spec['name']}"
+        tags = {"stays": str(stays), "hours": str(hours), "data_mode": spec["data_mode"],
+                "source_parquet_sha256": spec["source_parquet_sha256"], "splits_csv_sha256": spec["splits_csv_sha256"]}
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", UserWarning)   # "source can be interpreted in multiple ways": a file URI
+                dataset = from_pandas(table, source=source, name=spec["name"], digest=digest)
+            mlflow_module.log_input(dataset, context=spec["context"], tags={k: v for k, v in tags.items() if v})
+            logged += 1
+        except Exception:  # noqa: BLE001  lineage is an extra; a store that rejects it must not fail the run
+            continue
+    return logged
+
+
+def write_run_pointer(directory: Path, run_id: str, kind: str) -> None:
+    """Remember the MLflow run of a local folder, so `model-report` can attach its aggregate files. Not logged anywhere."""
+    (Path(directory) / RUN_POINTER).write_text(json.dumps({"run_id": run_id, "kind": kind}) + "\n", encoding="utf-8")
+
+
+def read_run_pointer(directory: Path, kind: str) -> str:
+    path = Path(directory) / RUN_POINTER
+    if not path.is_file():
+        raise ValueError(f"{directory} has no {RUN_POINTER}: run it with --mlflow-uri first so its MLflow run is known")
+    found = json.loads(path.read_text(encoding="utf-8"))
+    if found.get("kind") != kind:
+        raise ValueError(f"{path} belongs to a {found.get('kind')} run, not a {kind} run")
+    return str(found["run_id"])
+
+
+def log_report_artifacts(report_dir: Path, tracking_uri: str, run_id: str, files: tuple[str, ...],
+                         mlflow_module=None) -> list[str]:
+    """Attach the aggregate ``model-report`` files named in ``files`` to an existing run, under ``model-report/``.
+
+    Only names from the allow-lists (``SELECTION_REPORT_FILES``, ``EVALUATION_REPORT_FILES``) are accepted, so the stay-level
+    failure figure and anything else in the folder can never be attached by accident.
+    """
+    allowed = set(SELECTION_REPORT_FILES) | set(EVALUATION_REPORT_FILES)
+    unknown = [name for name in files if name not in allowed or name in NEVER_LOGGED]
+    if unknown:
+        raise ValueError(f"not an aggregate report file: {', '.join(unknown)}")
+    check_tracking_uri(tracking_uri)
+    if mlflow_module is None:
+        mlflow_module = require_mlflow()
+    present = [name for name in files if (Path(report_dir) / name).is_file()]
+    if present:
+        mlflow_module.set_tracking_uri(tracking_uri)
+        with mlflow_module.start_run(run_id=run_id):
+            for name in present:
+                mlflow_module.log_artifact(str(Path(report_dir) / name), artifact_path="model-report")
+    return present
+
+
+def log_monitoring_summary(summary: dict, tracking_uri: str, bundle_sha256: str = "", mlflow_module=None) -> str:
+    """Log one drift report's aggregate numbers (rows, drifted share, score drift, alert-rate ratio, bundle) as a run.
+
+    ``summary`` is the ``metrics.json`` the Evidently job writes. Nothing patient-level is in it.
+    """
+    check_tracking_uri(tracking_uri)
+    if mlflow_module is None:
+        mlflow_module = require_mlflow()
+    score = summary.get("score_drift") or {}
+    values = {"rows_current": (summary.get("rows") or {}).get("current"),
+              "rows_reference": (summary.get("rows") or {}).get("reference"),
+              "drifted_share": summary.get("drifted_share"), "drifted_columns": summary.get("drifted_columns"),
+              "score_drift_value": score.get("value"),
+              "alert_rate_ratio": (summary.get("alert_rate") or {}).get("ratio")}
+    bundle = bundle_sha256 or str(summary.get("bundle") or "")
+    prepare_store(tracking_uri, MONITORING_EXPERIMENT, mlflow_module)
+    with mlflow_module.start_run(run_name=f"drift-{bundle[:12] or 'unknown'}") as run:
+        mlflow_module.set_tags({"run_kind": "monitoring", "bundle_sha256": bundle, "research_only": "true",
+                                "score_drift_detected": str(bool(score.get("drifted"))).lower()})
+        mlflow_module.log_metrics(_numeric(values, ""))
+        return run.info.run_id
 
 
 def _require_sagemaker_plugin():
@@ -294,6 +445,10 @@ def log_tuning(output_dir: Path, tracking_uri: str, experiment: str = TUNING_EXP
             "models_config_sha256": summary.get("models_config_sha256", ""),
             "space_sha256": summary.get("space_sha256", ""),
         })
+        log_datasets(mlflow_module, [split_dataset_spec(
+            "train", "tuning", stays=summary.get("stays_used"), hours=summary.get("hours_used"),
+            data_mode=str(summary.get("data", "")), source_parquet_sha256=summary.get("source_parquet_sha256"),
+            splits_csv_sha256=summary.get("splits_csv_sha256"))])
         for model, best in summary["models"].items():
             mlflow_module.log_metrics({f"best.{model}.cv_ap_mean": best["cv_ap_mean"],
                                        f"reference.{model}.cv_ap_mean": best["reference_cv_ap_mean"],
@@ -355,6 +510,8 @@ def log_run(run_dir: Path, tracking_uri: str, experiment: str = SELECTION_EXPERI
         mlflow_module.log_params(_flat_params(metadata))
         mlflow_module.log_metrics({"threshold": float(metrics["threshold"]),
                                    **_numeric(selected, "validation.")})
+        _log_datasets_of_run(mlflow_module, metadata)
+        _log_threshold_sweep(mlflow_module, run_dir / "validation_threshold_sweep.csv")
         for name in sorted(LOGGABLE_ARTIFACTS):
             if (run_dir / name).exists():
                 mlflow_module.log_artifact(str(run_dir / name))
@@ -377,4 +534,32 @@ def log_run(run_dir: Path, tracking_uri: str, experiment: str = SELECTION_EXPERI
                 mlflow_module.log_metrics(values)
                 for step, loss in enumerate(info.get("loss_history") or []):
                     mlflow_module.log_metric("training_loss", float(loss), step=step)
+        write_run_pointer(run_dir, run.info.run_id, "selection")
         return run.info.run_id
+
+
+def _log_datasets_of_run(mlflow_module, metadata: dict) -> None:
+    contexts = {"train": "training", "calibration": "calibration", "validation": "validation"}
+    log_datasets(mlflow_module, [split_dataset_spec(
+        split, contexts[split], stays=size.get("stays"), hours=size.get("hours"), data_mode=metadata["data_mode"],
+        source_parquet_sha256=metadata.get("source_parquet_sha256"), splits_csv_sha256=metadata.get("splits_csv_sha256"))
+        for split, size in (metadata.get("split_sizes") or {}).items() if split in contexts])
+
+
+# Validation operating points of the selected model, one step per threshold (step = threshold x 100), so the MLflow
+# Charts tab draws a curve instead of single bars.
+SWEEP_METRICS = {"normalized_hourly_utility": "utility", "early_detection_recall": "early_detection_recall",
+                 "false_alert_events_per_nonseptic_patient_day": "false_alert_events_per_nonseptic_patient_day"}
+
+
+def _log_threshold_sweep(mlflow_module, path: Path) -> int:
+    if not path.is_file():
+        return 0
+    sweep = pd.read_csv(path)
+    for row in sweep.to_dict("records"):
+        step = int(round(float(row["threshold"]) * 100))
+        for column, name in SWEEP_METRICS.items():
+            value = row.get(column)
+            if isinstance(value, (int, float)) and math.isfinite(value):
+                mlflow_module.log_metric(f"validation_sweep.{name}", float(value), step=step)
+    return len(sweep)

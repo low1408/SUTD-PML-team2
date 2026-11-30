@@ -215,7 +215,7 @@ def sync_up(s3, bucket: str, prefix: str, source: Path) -> int:
 
 
 def report(bucket: str, days: int, environment: str, now: datetime.datetime | None = None, s3=None, cloudwatch=None,
-           out=print) -> dict:
+           out=print, mlflow_uri: str | None = None) -> dict:
     s3 = _s3(s3)
     now = now or datetime.datetime.now(datetime.UTC)
     records = read_log_window(s3, bucket, days, now)
@@ -235,6 +235,14 @@ def report(bucket: str, days: int, environment: str, now: datetime.datetime | No
         sync_up(s3, bucket, f"reports/monitoring/{stamp}", temp / "report")
         sync_up(s3, bucket, WORKSPACE_PREFIX, workspace)
     published = publish_metrics(summary, environment, cloudwatch)
+    if mlflow_uri:
+        # Aggregate drift numbers as a run in the monitoring experiment. A tracking problem never fails the report.
+        try:
+            from ..lifecycle.tracking import log_monitoring_summary
+
+            out(f"MLflow monitoring run: {log_monitoring_summary(summary, mlflow_uri, bundle_sha256=bundle)}")
+        except Exception as error:  # noqa: BLE001
+            out(f"MLflow drift summary not logged: {type(error).__name__}: {error}")
     out(f"Evidently report: s3://{bucket}/reports/monitoring/{stamp}/report.html ({summary['rows']['current']} rows, "
         f"{summary['drifted_share']} of columns drifted); published {len(published)} metric(s)")
     if summary["rows"]["current"] < MIN_ROWS:
@@ -295,6 +303,8 @@ def main(argv=None) -> int:
     run.add_argument("--bucket", default=os.environ.get("ARTIFACT_BUCKET"))
     run.add_argument("--days", type=int, default=int(os.environ.get("REPORT_DAYS", "1")))
     run.add_argument("--environment", default=os.environ.get("ENVIRONMENT_NAME", "sepsis-dev"))
+    run.add_argument("--mlflow-uri", default=os.environ.get("MLFLOW_TRACKING_URI") or None,
+                     help="also log the drift summary as an MLflow run (default: MLFLOW_TRACKING_URI when set)")
     serve = sub.add_parser("ui", help="serve the Evidently workspace kept in S3")
     serve.add_argument("--bucket", default=os.environ.get("ARTIFACT_BUCKET"))
     serve.add_argument("--port", type=int, default=8000)
@@ -304,7 +314,7 @@ def main(argv=None) -> int:
         return 2
     try:
         if args.command == "report":
-            report(args.bucket, args.days, args.environment)
+            report(args.bucket, args.days, args.environment, mlflow_uri=args.mlflow_uri)
             return 0
         return ui(args.bucket, args.port)
     except ValueError as error:

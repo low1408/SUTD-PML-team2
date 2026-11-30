@@ -248,12 +248,20 @@ def summarize(table):
     }
 
 
-def tune_threshold(table, budget=0.2, cooldown=6):
+# What one row of a threshold sweep keeps: the operating-point numbers, no stay-level data.
+SWEEP_KEYS = ("normalized_hourly_utility", "early_detection_recall", "false_alert_events_per_nonseptic_patient_day",
+              "alert_events", "false_alert_events_nonseptic")
+
+
+def tune_threshold(table, budget=0.2, cooldown=6, sweep: list | None = None):
     """Maximize hourly utility subject to an empirical validation alarm budget.
 
     The budget counts notifications in never-septic patients per observed
     nonseptic patient-day. It is an empirical constraint, not a guarantee at B.
     Cooldown makes alarm counts nonmonotone, so evaluate every grid candidate.
+
+    Pass a list as ``sweep`` to also receive one aggregate row per grid threshold (every threshold, inside the budget or not),
+    for operating-point curves. It is filled from the evaluations already made here; nothing is computed twice.
     """
     if budget < 0:
         raise ValueError("budget must be nonnegative")
@@ -264,6 +272,8 @@ def tune_threshold(table, budget=0.2, cooldown=6):
     for threshold in np.r_[np.linspace(0, 1, 101), 1.01]:
         metrics = summarize(apply_policy(table, float(threshold), cooldown))
         metrics["threshold"] = float(threshold)
+        if sweep is not None:
+            sweep.append({key: metrics[key] for key in SWEEP_KEYS if key in metrics} | {"threshold": float(threshold)})
         rate = metrics["false_alert_events_per_nonseptic_patient_day"]
         if rate is not None and rate <= budget + 1e-12:
             candidates.append(metrics)

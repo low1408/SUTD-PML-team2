@@ -136,6 +136,9 @@ def main():
     report.add_argument("--tuning", type=Path, default=None, help="Folder written by `tune` (adds the search figure)")
     report.add_argument("--evaluation", type=Path, default=None,
                         help="Folder written by `evaluate` (adds test-split table and PR curves; reads only)")
+    report.add_argument("--mlflow-uri", default=None,
+                        help="Also attach the aggregate tables and figures to the MLflow selection run (and the evaluation run "
+                             "with --evaluation); both folders must have been logged with --mlflow-uri first")
     report.add_argument("--bootstrap", type=int, default=200, help="Stay-grouped bootstrap draws (0 = no intervals)")
     report.add_argument("--seed", type=int, default=42)
     report.add_argument("--min-subgroup-septic-stays", type=int, default=10,
@@ -352,6 +355,22 @@ def main():
             for item in manifest["skipped"]:
                 print(f"  skipped {item['title']}: {item['reason']}")
             print(f"Open {(args.output / 'FIGURES.md').resolve()}", flush=True)
+            if args.mlflow_uri:
+                from .lifecycle.tracking import (
+                    EVALUATION_REPORT_FILES,
+                    SELECTION_REPORT_FILES,
+                    log_report_artifacts,
+                    read_run_pointer,
+                )
+
+                require_mlflow()
+                attached = log_report_artifacts(args.output, args.mlflow_uri, read_run_pointer(args.run, "selection"),
+                                                SELECTION_REPORT_FILES)
+                if args.evaluation:
+                    attached += log_report_artifacts(args.output, args.mlflow_uri,
+                                                     read_run_pointer(args.evaluation, "evaluation"),
+                                                     EVALUATION_REPORT_FILES)
+                print(f"Attached {len(attached)} aggregate report file(s) to MLflow", flush=True)
         elif args.command == "evaluate":
             from .evaluation.frozen import run_frozen_evaluation
 
