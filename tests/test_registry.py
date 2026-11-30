@@ -89,6 +89,8 @@ class Registry(unittest.TestCase):
         model = mlflow.pyfunc.load_model(f"models:/{MODEL_NAME}@candidate")
         stay = load_patients(self.data)[0].frame.iloc[:12]
         frame = stay[INPUT_COLUMNS].copy()
+        # The registered signature declares the measurements as doubles and ICULOS as whole hours.
+        frame[[c for c in INPUT_COLUMNS if c != "ICULOS"]] = frame[[c for c in INPUT_COLUMNS if c != "ICULOS"]].astype(float)
         frame.insert(0, "stay_id", "stay-1")
         predicted = model.predict(frame)
         service = ScoringService.from_path(self.run_dir / "model.joblib")
@@ -98,6 +100,57 @@ class Registry(unittest.TestCase):
         for got, want in zip(predicted.to_dict("records"), expected, strict=True):
             self.assertAlmostEqual(got["probability"], want["probability"], places=12)
             self.assertEqual(got["alert_event"], want["alert_event"])
+
+    def test_the_registered_model_shows_its_schema_and_a_made_up_example(self):
+        from sepsis_warning.lifecycle.registry import INPUT_COLUMNS, MODEL_NAME, OUTPUT_COLUMNS
+
+        info = mlflow.models.get_model_info(f"models:/{MODEL_NAME}/{self.version}")
+        inputs, outputs = info.signature.inputs, info.signature.outputs
+        self.assertEqual(set(inputs.input_names()), {"stay_id", *INPUT_COLUMNS})
+        self.assertEqual({column.name for column in inputs.inputs if column.required}, {"stay_id", "ICULOS"})
+        self.assertEqual(outputs.input_names(), [name for name, _ in OUTPUT_COLUMNS])
+        self.assertEqual({column.name: column.type.name for column in outputs.inputs}["alert_event"], "long")
+        path = mlflow.artifacts.download_artifacts(artifact_uri=f"models:/{MODEL_NAME}/{self.version}/input_example.json",
+                                                   dst_path=str(self.root / "example"))
+        example = json.loads(Path(path).read_text(encoding="utf-8"))
+        rows = dict(zip(example["columns"], zip(*example["data"], strict=True), strict=True))
+        self.assertEqual(rows["stay_id"], ("example-stay", "example-stay"))
+        self.assertEqual(rows["ICULOS"], (1, 2))
+        # Made up: every measurement and the recorded age, sex and admission time are missing, so no patient value is in it.
+        for column in INPUT_COLUMNS:
+            if column != "ICULOS":
+                self.assertTrue(all(value is None or value != value for value in rows[column]), column)   # None or NaN
+
+    def test_the_registered_model_has_a_description_and_scope_tags_that_a_person_can_change(self):
+        from sepsis_warning.lifecycle.registry import MODEL_NAME, describe_registered_model, register_bundle
+        from sepsis_warning.models.scoring import load_bundle
+
+        model = self.client.get_registered_model(MODEL_NAME)
+        features = len(load_bundle(self.run_dir / "model.joblib")["feature_columns"])
+        self.assertIn(f"{features} causal features", model.description)
+        for phrase in ("Classical machine learning only", "SepsisLabel", "Not clinically validated"):
+            self.assertIn(phrase, model.description)
+        self.assertEqual(model.tags["feature_count"], str(features))
+        self.assertIn("not for patient care", model.tags["scope"])
+        # A description written by a person survives the next registration.
+        self.client.update_registered_model(MODEL_NAME, description="written by the team")
+        self.client.set_registered_model_tag(MODEL_NAME, "scope", "team wording")
+        register_bundle(self.run_dir, self.uri, self.run_id)
+        again = self.client.get_registered_model(MODEL_NAME)
+        self.assertEqual((again.description, again.tags["scope"]), ("written by the team", "team wording"))
+        describe_registered_model(self.client, MODEL_NAME, features)
+        self.assertEqual(self.client.get_registered_model(MODEL_NAME).description, "written by the team")
+
+    def test_the_selection_run_has_its_datasets_and_the_threshold_curve(self):
+        run = self.client.get_run(self.run_id)
+        self.assertEqual({item.dataset.name for item in run.inputs.dataset_inputs}, {"train", "calibration", "validation"})
+        sizes = json.loads((self.run_dir / "run_metadata.json").read_text())["split_sizes"]
+        validation = next(item for item in run.inputs.dataset_inputs if item.dataset.name == "validation")
+        self.assertEqual({tag.key: tag.value for tag in validation.tags}["hours"], str(sizes["validation"]["hours"]))
+        history = self.client.get_metric_history(self.run_id, "validation_sweep.early_detection_recall")
+        self.assertEqual(len(history), 102)   # the grid 0.00 ... 1.00 and the 1.01 no-alert fallback
+        self.assertEqual(history[0].step, 0)
+        self.assertEqual(history[-1].step, 101)
 
     def test_promote_needs_a_reviewer_and_records_the_previous_version(self):
         from sepsis_warning.lifecycle.registry import MODEL_NAME, promote, register_bundle

@@ -30,9 +30,9 @@ from pathlib import Path
 from ..data import SUBGROUP_COLUMNS
 from ..models.policy import summarize
 from ..models.scoring import file_sha256, load_bundle, score_patients
-from .baselines import baseline_table
+from .baselines import baseline_table, hourly_classification_metrics
 
-EVALUATION_EXPERIMENT = "sepsis-warning-evaluation"
+EVALUATION_EXPERIMENT = "sepsis-warning-evaluation"   # the same name as tracking.EVALUATION_EXPERIMENT_NAME (a test checks)
 EVALUATED_TAG = "frozen_evaluated_at"
 MARKER_FILE = "frozen_evaluation.json"
 TEST_SPLITS = ("internal_test", "external_test")
@@ -112,10 +112,12 @@ def run_frozen_evaluation(*, data: Path, output: Path, splits: Path | None = Non
     check_same_split(bundle.get("manifest"), data, splits, seed)
 
     output.mkdir(parents=True, exist_ok=True)
-    scored, results = [], {}
+    scored, results, hourly = [], {}, {}
     for split in TEST_SPLITS:
         table = score_patients(bundle, cohorts[split], input_columns=SUBGROUP_COLUMNS)
         results[split] = summarize(table)
+        # Hourly confusion-matrix metrics of the frozen model's own decisions (precision, recall, F1, specificity, accuracy).
+        hourly[split] = hourly_classification_metrics(table["label"], table["hourly_positive"])
         # The SIRS score of the same hours, so `model-report` can put the baseline beside the model
         # on the test splits. It is a fixed rule: nothing is tuned here.
         sirs = baseline_table(cohorts[split], "sirs")[["patient_id", "hour", "probability"]]
@@ -129,7 +131,7 @@ def run_frozen_evaluation(*, data: Path, output: Path, splits: Path | None = Non
         "evaluated_at": evaluated_at, "model": identity, "bundle_sha256": sha,
         "selected_model": bundle["model_name"], "threshold": float(bundle["threshold"]),
         "cooldown_hours": int(bundle["cooldown"]), "data_mode": "synthetic_fixture" if synthetic else "physionet",
-        "splits": results,
+        "splits": results, "hourly_classification": hourly,
     }
     (output / "evaluation_metrics.json").write_text(json.dumps(summary, indent=2, allow_nan=False) + "\n",
                                                     encoding="utf-8")
@@ -142,7 +144,9 @@ def run_frozen_evaluation(*, data: Path, output: Path, splits: Path | None = Non
     # Record the look before anything else can fail, so it cannot be repeated quietly.
     if client is not None:
         client.set_model_version_tag(name, version, EVALUATED_TAG, evaluated_at)
-        _log_to_mlflow(mlflow_uri, name, version, sha, summary)
+        _log_to_mlflow(mlflow_uri, name, version, sha, summary, output=output, tags=tags,
+                       selection_run_id=client.get_model_version(name, version).run_id,
+                       lineage=bundle.get("manifest", {}).get("lineage") or {})
     else:
         path.with_name(MARKER_FILE).write_text(json.dumps(
             {"evaluated_at": evaluated_at, "bundle_sha256": sha, "output": str(output.resolve())}, indent=2) + "\n",
@@ -150,16 +154,39 @@ def run_frozen_evaluation(*, data: Path, output: Path, splits: Path | None = Non
     return summary
 
 
-def _log_to_mlflow(tracking_uri: str, name: str, version: str, sha: str, summary: dict) -> None:
-    """Aggregate test metrics only, in their own experiment, away from selection runs."""
+def _log_to_mlflow(tracking_uri: str, name: str, version: str, sha: str, summary: dict, *, output: Path | None = None,
+                   tags: dict | None = None, selection_run_id: str | None = None, lineage: dict | None = None) -> str:
+    """Aggregate test metrics only, in their own experiment, away from selection runs. Returns the run id.
+
+    Logged: the headline metrics and the hourly confusion-matrix metrics of each test split, the datasets (counts and hashes,
+    no rows) and ``evaluation_metrics.json``. Never ``held_out_predictions.csv`` or ``replay.html``: those are stay-level.
+    """
     import mlflow
 
-    from ..lifecycle.tracking import _numeric, prepare_store
+    from ..lifecycle.tracking import _numeric, log_datasets, prepare_store, split_dataset_spec, write_run_pointer
 
+    tags = tags or {}
+    lineage = lineage or {}
     prepare_store(tracking_uri, EVALUATION_EXPERIMENT, mlflow)
-    with mlflow.start_run(run_name=f"evaluate-{name}-v{version}"):
-        mlflow.set_tags({"run_kind": "frozen_evaluation", "model_name": name, "model_version": str(version),
-                         "bundle_sha256": sha, "data_mode": summary["data_mode"], "research_only": "true"})
+    with mlflow.start_run(run_name=f"evaluate-{name}-v{version}") as run:
+        run_tags = {"run_kind": "frozen_evaluation", "model_name": name, "model_version": str(version),
+                    "model_uri": f"models:/{name}/{version}", "bundle_sha256": sha, "data_mode": summary["data_mode"],
+                    "selected_model": summary["selected_model"], "research_only": "true"}
+        if tags.get("pipeline_run"):
+            run_tags["pipeline_run"] = tags["pipeline_run"]
+        if selection_run_id:
+            run_tags["selection_run_id"] = selection_run_id
+        mlflow.set_tags(run_tags)
         mlflow.log_param("threshold", summary["threshold"])
         for split, values in summary["splits"].items():
-            mlflow.log_metrics(_numeric(values, f"{split}."))
+            mlflow.log_metrics({**_numeric(values, f"{split}."),
+                                **_numeric(summary.get("hourly_classification", {}).get(split, {}), f"{split}.")})
+        log_datasets(mlflow, [split_dataset_spec(
+            "internal_test+external_test", "testing", stays=sum(v["patients"] for v in summary["splits"].values()),
+            hours=sum(v["hours"] for v in summary["splits"].values()), data_mode=summary["data_mode"],
+            source_parquet_sha256=lineage.get("source_parquet_sha256"), splits_csv_sha256=lineage.get("splits_csv_sha256"))])
+        if output is not None and (Path(output) / "evaluation_metrics.json").is_file():
+            mlflow.log_artifact(str(Path(output) / "evaluation_metrics.json"))
+        if output is not None:
+            write_run_pointer(Path(output), run.info.run_id, "evaluation")
+        return run.info.run_id

@@ -87,6 +87,23 @@ def check_training_data(args) -> None:
     extreme_value_counts(frame.merge(train, on=["hospital", "patient_id"])).to_csv(
         args.output / "extreme_value_review_train.csv", index=False)
 
+def find_splits_summary(args):
+    """``--splits-summary``, else the ``splits.csv.summary.json`` beside a combined Parquet when it has this run's seed."""
+    splits_summary = getattr(args, "splits_summary", None)
+    if splits_summary is None and args.data.is_file():
+        splits_path = getattr(args, "splits", None) or args.data.with_name("splits.csv")
+        candidate = splits_path.with_name(f"{splits_path.name}.summary.json")
+        if candidate.exists():
+            try:
+                candidate_seed = json.loads(candidate.read_text(encoding="utf-8")).get("seed")
+                if candidate_seed is not None and int(candidate_seed) == int(args.seed):
+                    splits_summary = candidate
+            except (OSError, ValueError, TypeError) as error:
+                print(f"WARNING: could not read {candidate} ({error}); the run will not record split hashes",
+                      flush=True)
+    return splits_summary
+
+
 def run_experiment(args):
     from ..lifecycle.manifest import build_manifest, write_manifest
     from ..lifecycle.tracking import log_run, run_metadata
@@ -128,6 +145,7 @@ def run_experiment(args):
     details = {}
     calibration_curves = {}
     validation_scores = {}
+    threshold_sweeps = {}   # per candidate: one aggregate row per threshold, from the evaluations tune_threshold already makes
     candidates = candidate_models(args.seed, model_config, getattr(args, "include_numpy_models", False))
     for name, estimator in candidates.items():
         print(f"Training {name}...", flush=True)
@@ -140,7 +158,7 @@ def run_experiment(args):
         details[name] = candidate_details(estimator, time.perf_counter() - started)
         cal_diag = calibration_diagnostics(validation["label"], uncalibrated_prob, validation["probability"])
         calibration_curves[name] = cal_diag
-        metrics = tune_threshold(validation, args.budget, args.cooldown)
+        metrics = tune_threshold(validation, args.budget, args.cooldown, sweep=threshold_sweeps.setdefault(name, []))
         metrics["uncalibrated_brier_score"] = cal_diag["brier_before"]
         comparisons.append({"model": name, **metrics})
         fitted[name] = model
@@ -175,24 +193,16 @@ def run_experiment(args):
     write_json(args.output / "metrics.json", summary)
     # The same validation-only summary under the name tracking, S3 and GET /model read.
     write_json(args.output / "selection_metrics.json", summary)
-    splits_summary = args.splits_summary
-    if splits_summary is None and args.data.is_file():
-        splits_path = getattr(args, "splits", None) or args.data.with_name("splits.csv")
-        candidate = splits_path.with_name(f"{splits_path.name}.summary.json")
-        if candidate.exists():
-            try:
-                candidate_seed = json.loads(candidate.read_text(encoding="utf-8")).get("seed")
-                if candidate_seed is not None and int(candidate_seed) == int(args.seed):
-                    splits_summary = candidate
-            except (OSError, ValueError, TypeError) as error:
-                print(f"WARNING: could not read {candidate} ({error}); the run will not record split hashes",
-                      flush=True)
+    splits_summary = find_splits_summary(args)
     metadata = run_metadata(
         args.seed, synthetic=synthetic, window=args.window, budget=args.budget,
         cooldown=args.cooldown, feature_columns=columns,
         splits_summary=splits_summary, dvc_lock=args.dvc_lock,
     )
     metadata["models_config_sha256"] = model_config_sha
+    # Stay and hour counts per split, for the run's Datasets column (counts only, no patient rows).
+    metadata["split_sizes"] = {split: {"stays": len(splits[split]), "hours": int(len(tables[split]))}
+                               for split in ("train", "calibration", "validation")}
     write_json(args.output / "run_metadata.json", metadata)
     manifest = build_manifest(
         model_name=name, threshold=threshold, cooldown=args.cooldown, window=args.window,
@@ -215,6 +225,8 @@ def run_experiment(args):
             grouped_permutation_importance(
                 fitted[name], tables["validation"], columns, repeats=importance_repeats, seed=args.seed,
             ).to_csv(args.output / "feature_importance.csv", index=False)
+    # The selected model's validation operating points across the threshold grid: aggregates, so it can go to MLflow.
+    pd.DataFrame(threshold_sweeps[name]).to_csv(args.output / "validation_threshold_sweep.csv", index=False)
     # Every candidate's validation scores, plus the SIRS score, so `model-report` can compare all models
     # and the baseline (precision, recall, F1, PR curves) without refitting. Validation stays only.
     # Patient-level, so it stays in the run folder (git-ignored) and is never logged to MLflow.
@@ -271,6 +283,15 @@ def run_tune(args):
         progress=lambda message: print(message, flush=True),
     )
     data_note = "synthetic_fixture" if synthetic else "physionet"
+    found = find_splits_summary(args)
+    if found is not None:
+        from ..lifecycle.tracking import split_evidence
+
+        try:
+            evidence = split_evidence(found, args.seed)
+            summary.update({key: evidence[key] for key in ("source_parquet_sha256", "splits_csv_sha256")})
+        except (OSError, ValueError, KeyError) as error:
+            print(f"WARNING: no split hashes recorded for the tuning run ({error})", flush=True)
     tuning.write_outputs(args.output, results, summary, tuned, models_config_sha256=models_sha,
                          space_sha256=space_sha, data_note=data_note)
     print("\nBest configuration per model (cross-validated average precision, training split only):")

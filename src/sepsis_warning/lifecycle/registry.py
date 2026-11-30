@@ -29,9 +29,12 @@ import tempfile
 from pathlib import Path
 
 import mlflow
+import numpy as np
 import pandas as pd
 from mlflow.exceptions import MlflowException
+from mlflow.models import ModelSignature
 from mlflow.tracking import MlflowClient
+from mlflow.types import ColSpec, Schema
 
 from ..data import DYNAMIC, STATIC
 from ..models.scoring import file_sha256, load_bundle
@@ -48,6 +51,51 @@ MODEL_NAME = "sepsis-warning"
 MODEL_EXPERIMENT = "sepsis-warning-selection"
 BUNDLE_FILE = "model.joblib"
 INPUT_COLUMNS = DYNAMIC + STATIC
+
+
+OUTPUT_COLUMNS = (("stay_id", "string"), ("hour", "double"), ("probability", "double"), ("hourly_positive", "long"),
+                  ("alert_event", "long"), ("risk_tier", "string"), ("prediction_id", "string"))
+MODEL_DESCRIPTION = (
+    "Early sepsis warning for adult ICU stays: a research prototype on the PhysioNet / Computing in Cardiology Challenge 2019 "
+    "benchmark. Classical machine learning only (scikit-learn family). Each hour it returns a probability from {features} "
+    "causal features built from that hour and earlier hours only. The target is the benchmark SepsisLabel, which turns on "
+    "6 hours before the recorded sepsis onset time, so it is not a ground-truth diagnosis. Alerts apply a threshold and a "
+    "cooldown chosen on the validation split. Not clinically validated; not for patient care."
+)
+
+
+def model_signature() -> ModelSignature:
+    """The exact input and output schema of ``BundleModel.predict``, so the registry shows it instead of ``Inputs (0)``.
+
+    Input: one row per stay and hour: ``stay_id`` and ``ICULOS`` (whole hours since ICU admission) are required, every other
+    measurement may be missing. MLflow enforces the types: measurements are ``double`` columns (cast whole numbers with
+    ``astype(float)``) and ``ICULOS`` is an integer column.
+    """
+    inputs = [ColSpec("string", "stay_id"), ColSpec("long", "ICULOS")]
+    inputs += [ColSpec("double", column, required=False) for column in INPUT_COLUMNS if column != "ICULOS"]
+    return ModelSignature(inputs=Schema(inputs), outputs=Schema([ColSpec(kind, name) for name, kind in OUTPUT_COLUMNS]))
+
+
+def input_example() -> pd.DataFrame:
+    """A made-up two-hour stay: the schema's columns, ``ICULOS`` 1 and 2, every measurement missing. No patient rows."""
+    frame = pd.DataFrame({"stay_id": ["example-stay", "example-stay"], "ICULOS": [1, 2]})
+    for column in INPUT_COLUMNS:
+        if column != "ICULOS":
+            frame[column] = np.nan
+    return frame
+
+
+def describe_registered_model(client, name: str, feature_count: int) -> None:
+    """Give the registered model a description and scope tags once, when it has none."""
+    registered = client.get_registered_model(name)
+    if not registered.description:
+        client.update_registered_model(name, description=MODEL_DESCRIPTION.format(features=feature_count))
+    existing = registered.tags or {}
+    for key, value in (("scope", "clinical research prototype; not for patient care"), ("model_family", "classical ML (scikit-learn)"),
+                       ("feature_count", str(feature_count)), ("feature_causality", "current and earlier hours only"),
+                       ("target", "benchmark SepsisLabel (6 h before recorded onset), not a diagnosis")):
+        if key not in existing:
+            client.set_registered_model_tag(name, key, value)
 
 
 class BundleModel(mlflow.pyfunc.PythonModel):  # pylint: disable=abstract-method
@@ -119,6 +167,7 @@ def register_bundle(run_dir: Path, tracking_uri: str, run_id: str | None = None,
         info = mlflow.pyfunc.log_model(
             name="model", python_model=BundleModel(), artifacts={"bundle": str(bundle_path)},
             model_config={"bundle_sha256": sha}, pip_requirements=requirements,
+            signature=model_signature(), input_example=input_example(),
         )
     tags = {
         "bundle_sha256": sha,
@@ -141,6 +190,7 @@ def register_bundle(run_dir: Path, tracking_uri: str, run_id: str | None = None,
         f"{bundle['model_name']} bundle, threshold {bundle['threshold']}, cooldown {bundle['cooldown']} h. "
         "Research model on a benchmark label; not for patient care."
     ))
+    describe_registered_model(client, name, len(bundle["feature_columns"]))
     client.set_registered_model_alias(name, alias, version.version)
     return str(version.version)
 
