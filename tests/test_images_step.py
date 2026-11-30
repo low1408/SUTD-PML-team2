@@ -108,6 +108,7 @@ class ImagesStepTests(unittest.TestCase):
             stage = text.split(f"FROM base AS {target}", 1)[1].split("\nFROM ", 1)[0]
             self.assertLess(stage.index(f"requirements/{target}.txt"), stage.index("COPY src/sepsis_warning"), target)
             self.assertLess(stage.index("--require-hashes"), stage.index("COPY src/sepsis_warning"), target)
+        self.assertRegex(text, r"ARG BASE_IMAGE=python:3\.12-slim@sha256:[0-9a-f]{64}")   # pinned by digest, not a moving tag
         base = text.split("FROM ${BASE_IMAGE} AS base", 1)[1].split("\nFROM ", 1)[0]
         self.assertNotIn("COPY src", base)                                   # a code change must not touch the shared layers
 

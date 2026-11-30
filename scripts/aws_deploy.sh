@@ -8,6 +8,7 @@
 #   bash scripts/aws_deploy.sh record-state          remember which stages ran for this commit (STAGES=stack,serve,...)
 #   bash scripts/aws_deploy.sh ready                 wait until the hosted tools (MLflow, Evidently UI) are running and healthy
 #   bash scripts/aws_deploy.sh diagnose              print why a deploy failed: stack events, then each service's stopped tasks and their logs
+#   bash scripts/aws_deploy.sh drift                find resources changed by hand: CloudFormation drift detection (read-only)
 #   bash scripts/aws_deploy.sh ensure-live          make the live alias serve the model just published (serve does this itself)
 #   bash scripts/aws_deploy.sh check-served         compare the bundle the live API reports with the one just published
 #   bash scripts/aws_deploy.sh stack                 create/update the stack (storage, MLflow App, roles, budget)
@@ -311,6 +312,16 @@ cmd_verify() {
   "$PYTHON" "$ROOT/scripts/aws_verify.py" --stack "$STACK" --region "$AWS_REGION" --tag "$TAG" "$@"
 }
 
+# drift: CloudFormation drift detection on the stack and its nested stacks (read-only). A stack that does not exist is not drift.
+# Resources changed on purpose by the power commands (service counts, the rule that opens the tool UIs) are notes, not failures.
+cmd_drift() {
+  if ! aws cloudformation describe-stacks --stack-name "$STACK" >/dev/null 2>&1; then
+    echo "There is no stack $STACK, so there is nothing to check."
+    return 0
+  fi
+  "$PYTHON" "$ROOT/scripts/aws_drift.py" --stack "$STACK" --region "$AWS_REGION"
+}
+
 cmd_outputs() {
   aws cloudformation describe-stacks --stack-name "$STACK" --query "Stacks[0].Outputs" --output table
 }
@@ -361,7 +372,8 @@ cmd_images() {
   local registry; registry="$(account).dkr.ecr.$AWS_REGION.amazonaws.com"
   aws ecr get-login-password | docker login --username AWS --password-stdin "$registry" >/dev/null
   # BUILDKIT_INLINE_CACHE stores the cache metadata in the pushed image, which the next build pulls and reuses.
-  build=(docker build --provenance=false --platform "$PLATFORM" --build-arg "BASE_IMAGE=${BASE_IMAGE:-python:3.12-slim}" --build-arg BUILDKIT_INLINE_CACHE=1)
+  build=(docker build --provenance=false --platform "$PLATFORM" --build-arg BUILDKIT_INLINE_CACHE=1)
+  [ -z "${BASE_IMAGE:-}" ] || build+=(--build-arg "BASE_IMAGE=$BASE_IMAGE")   # else the Dockerfile default (pinned by digest)
   [ -n "${EXTRA_CA_CERT:-}" ] && build+=(--secret "id=extra_ca,src=$EXTRA_CA_CERT")
   local pair target repo kinds=() repos=() i
   for pair in "lambda:LambdaRepositoryUri" "training:TrainingRepositoryUri" "tools:ToolsRepositoryUri" "scoring:EcrRepositoryUri"; do
@@ -780,6 +792,7 @@ case "${1:-}" in
   publish) cmd_publish ;;
   serve) cmd_serve ;;
   check-served) cmd_check_served ;;
+  drift) cmd_drift ;;
   ensure-live) ensure_live_serves_model ;;
   call) shift; cmd_call "$@" ;;
   power) shift; cmd_power "$@" ;;

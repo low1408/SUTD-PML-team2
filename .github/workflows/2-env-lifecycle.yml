@@ -24,9 +24,9 @@ on:
         options: [environment default, ap-southeast-1, ap-southeast-2]
         default: environment default
       action:
-        description: "WHAT TO DO. deploy = create or update the environment. scale-up = switch MLflow, Evidently and the database on. scale-to-zero = switch them off (stops the billing). status = what runs and what it costs. verify = check every component. teardown = remove the environment."
+        description: "WHAT TO DO. deploy = create or update the environment. scale-up = switch MLflow, Evidently and the database on. scale-to-zero = switch them off (stops the billing). status = what runs and what it costs. verify = check every component. drift-check = find resources changed by hand (read-only). teardown = remove the environment."
         type: choice
-        options: [deploy, scale-up, scale-to-zero, status, verify, teardown]
+        options: [deploy, scale-up, scale-to-zero, status, verify, drift-check, teardown]
         default: status
       deploy_mode:
         description: "[deploy] auto = only the stages the changes need. dry run = print the plan, change nothing. stack and images only = no serving. full deploy = also serve the newest approved model."
@@ -340,6 +340,32 @@ jobs:
       - name: Verify the deployment
         run: bash scripts/aws_deploy.sh verify --tag "" --expect-model-if-served
 
+  # ---- drift: CloudFormation drift detection on the stack and its nested stacks (read-only)
+  drift:
+    name: Find resources changed by hand
+    if: inputs.action == 'drift-check'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0   # the image tag is chosen by comparing this commit with the ones that have images
+          persist-credentials: false
+
+      - uses: ./.github/actions/aws-environment
+        with:
+          environment: ${{ inputs.environment }}
+          region: ${{ inputs.region }}
+          default-region: ${{ vars.AWS_REGION }}
+          account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          requirements-file: requirements/ci.txt
+
+      - name: Check for drift
+        shell: bash   # -o pipefail: a failure before the pipe must fail the step
+        run: bash scripts/aws_deploy.sh drift | tee -a "$GITHUB_STEP_SUMMARY"
+
   # ---- teardown
   teardown:
     name: ${{ inputs.teardown_confirm == '' && 'Teardown (plan only)' || 'Teardown' }}
@@ -393,7 +419,7 @@ jobs:
   # ---- End of every run: what happened
   summary:
     name: What happened
-    needs: [overview, deploy-plan, deploy-stack, deploy-serve, tools, status, verify, teardown]
+    needs: [overview, deploy-plan, deploy-stack, deploy-serve, tools, status, verify, drift, teardown]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -411,13 +437,14 @@ jobs:
           TOOLS: ${{ needs.tools.result }}
           STATUS: ${{ needs.status.result }}
           VERIFY: ${{ needs.verify.result }}
+          DRIFT: ${{ needs.drift.result }}
           TEARDOWN: ${{ needs.teardown.result }}
           DID_SERVE: ${{ needs.deploy-plan.outputs.serve }}
         run: |
           {
             python scripts/render_stages.py env "$ACTION" --table --title "Result · $ACTION · $ENVIRONMENT" \
               --result "plan=$PLAN" --result "stack=$STACK" --result "serve=$SERVE" --result "tools=$TOOLS" \
-              --result "status=$STATUS" --result "verify=$VERIFY" --result "teardown=$TEARDOWN"
+              --result "status=$STATUS" --result "verify=$VERIFY" --result "drift=$DRIFT" --result "teardown=$TEARDOWN"
             echo
             echo "### Next"
             case "$ACTION" in
@@ -435,6 +462,7 @@ jobs:
               scale-to-zero) echo "- The tools are off. Nothing bills except storage. Run **scale-up** to use them again." ;;
               status) echo "- Read the job's summary above for what runs and the addresses." ;;
               verify) echo "- Every component is listed in the job log. A red Lambda line before the first model is served is expected." ;;
+              drift-check) echo "- A red run lists the resource and the properties that differ: change it back, or put the change in the template." ;;
               teardown) echo "- Teardown only removes what you typed in the confirm box allows. Run it again with the stack name, or the stack name and everything, to remove more." ;;
             esac
           } >> "$GITHUB_STEP_SUMMARY"

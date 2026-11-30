@@ -50,7 +50,7 @@ CI runs the same script in the `docker-image` job.
 
 Two optional settings help on restricted networks:
 
-- `BASE_IMAGE=mirror.gcr.io/library/python:3.12-slim` pulls the same official
+- `BASE_IMAGE=mirror.gcr.io/library/python@<the digest in the Dockerfile>` pulls the same official
   base image from a mirror when Docker Hub rate-limits anonymous pulls.
 - `EXTRA_CA_CERT=/path/to/proxy-ca.crt` trusts a TLS-inspecting proxy during
   the package installs only. It is passed as a BuildKit secret, so it is not

@@ -250,7 +250,7 @@ class WorkflowAndScriptTests(unittest.TestCase):
         workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "2-env-lifecycle.yml").read_text(encoding="utf-8"))
         self.assertEqual(set(workflow[True]), {"workflow_dispatch"})           # no schedule, no push trigger
         inputs = workflow[True]["workflow_dispatch"]["inputs"]
-        self.assertEqual(inputs["action"]["options"], ["deploy", "scale-up", "scale-to-zero", "status", "verify", "teardown"])
+        self.assertEqual(inputs["action"]["options"], ["deploy", "scale-up", "scale-to-zero", "status", "verify", "drift-check", "teardown"])
         self.assertEqual(inputs["tools_which"]["options"], ["all", "mlflow", "evidently", "database"])
         self.assertEqual(inputs["tools_my_address"]["default"], "")
         self.assertEqual(workflow["permissions"]["id-token"], "write")

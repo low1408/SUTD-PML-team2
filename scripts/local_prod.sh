@@ -65,7 +65,8 @@ score_body='{"patient_id":"local-1","hours":[
 score() { curl -fsS -m 10 -H 'Content-Type: application/json' -d "$score_body" "$ALB/score"; }
 
 build() {  # same image as the smoke test and ECR; optional proxy CA as a build secret only
-  local args=(--build-arg "BASE_IMAGE=${BASE_IMAGE:-python:3.12-slim}" --platform "${PLATFORM:-linux/amd64}")
+  local args=(--platform "${PLATFORM:-linux/amd64}")
+  [ -n "${BASE_IMAGE:-}" ] && args+=(--build-arg "BASE_IMAGE=$BASE_IMAGE")   # else the Dockerfile default (pinned by digest)
   [ -n "${EXTRA_CA_CERT:-}" ] && args+=(--secret "id=extra_ca,src=$EXTRA_CA_CERT")
   docker build --quiet "${args[@]}" -t sepsis-warning:local "$ROOT" >/dev/null
 }

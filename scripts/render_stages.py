@@ -18,6 +18,7 @@ FLOWS: dict[tuple[str, str], list[tuple[str, str]]] = {
     ("env", "scale-to-zero"): [("tools", "Stop the tools")],
     ("env", "status"): [("status", "Show what is running and what it costs")],
     ("env", "verify"): [("verify", "Check every component")],
+    ("env", "drift-check"): [("drift", "Find resources changed by hand")],
     ("env", "teardown"): [("teardown", "Remove the environment")],
     ("model", "status"): [("situation", "Show the pipeline runs")],
     ("model", "train"): [("situation", "1 Show the runs"), ("train", "2 Copy data and start training")],

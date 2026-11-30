@@ -43,15 +43,17 @@ class EcsPipelineTests(unittest.TestCase):
     def test_the_states_run_in_the_same_order_as_the_sagemaker_pipeline(self):
         states = machine()["States"]
         self.assertEqual(machine()["StartAt"], "RegisterTaskDefinition")
-        self.assertEqual(states["RegisterTaskDefinition"]["Next"], "CheckPrepare")
+        self.assertEqual(states["RegisterTaskDefinition"]["Next"], "ChooseProviders")
+        self.assertEqual(states["ChooseProviders"]["Next"], "CheckPrepare")
         self.assertEqual(states["CheckPrepare"]["Default"], "Tune")
         chain = [("PrepareData", "PreparedOk", "Tune"), ("Tune", "TunedOk", "Train"),
                  ("Train", "TrainedOk", "WaitForApproval"), ("EvaluateAndPublish", "PublishedOk", "NotifyPublished")]
+        failure = {"Tune": "TuneFailed", "Train": "TrainFailed"}     # Spot steps get one more try on on-demand
         for step, check, following in chain:
             self.assertEqual(states[step]["Next"], check, step)
             # A non-zero exit code stops the pipeline; anything else (including a result without the field, because the
             # Step Functions page does not document that shape) continues, with failures raised by the integration caught.
-            self.assertEqual(states[check]["Choices"][0]["Next"], "NotifyFailure", check)
+            self.assertEqual(states[check]["Choices"][0]["Next"], failure.get(step, "NotifyFailure"), check)
             self.assertEqual(states[check]["Default"], following, check)
             condition = json.dumps(states[check]["Choices"][0])
             self.assertIn("ExitCode", condition)
@@ -66,7 +68,11 @@ class EcsPipelineTests(unittest.TestCase):
     def test_every_task_failure_ends_in_the_failure_notice(self):
         for name, state in machine()["States"].items():
             if state["Type"] == "Task" and name not in ("NotifyFailure", "NotifyPublished"):
-                self.assertEqual(state["Catch"][0]["Next"], "NotifyFailure", name)
+                expected = {"Tune": "TuneFailed", "Train": "TrainFailed"}.get(name, "NotifyFailure")
+                self.assertEqual(state["Catch"][0]["Next"], expected, name)
+        # ... and a failed on-demand attempt, or a failure that was not on Spot, ends there too.
+        for name in ("TuneFailed", "TrainFailed"):
+            self.assertEqual(machine()["States"][name]["Default"], "NotifyFailure", name)
 
     def test_steps_run_the_ecs_entry_point_with_the_same_modes_and_channels(self):
         states = machine()["States"]
@@ -89,9 +95,25 @@ class EcsPipelineTests(unittest.TestCase):
         provider = lambda n: states[n]["Parameters"]["CapacityProviderStrategy"][0]["CapacityProvider"]  # noqa: E731
         self.assertEqual(provider("PrepareData"), "FARGATE")
         self.assertEqual(provider("EvaluateAndPublish"), "FARGATE")
-        self.assertEqual(provider("Tune"), "${WorkProvider}")
-        self.assertEqual(provider("Train"), "${WorkProvider}")
+        choose = states["ChooseProviders"]["Result"]
+        self.assertEqual((choose["tune"], choose["train"]), ("${WorkProvider}", "${WorkProvider}"))
+        self.assertEqual(states["Tune"]["Parameters"]["CapacityProviderStrategy"][0]["CapacityProvider.$"], "$.provider.tune")
+        self.assertEqual(states["Train"]["Parameters"]["CapacityProviderStrategy"][0]["CapacityProvider.$"], "$.provider.train")
         self.assertNotIn("LaunchType", states["Tune"]["Parameters"])      # it cannot be combined with a capacity provider
+
+    def test_a_failed_spot_step_runs_once_more_on_demand_and_never_loops(self):
+        states = machine()["States"]
+        for step, failed, field in (("Tune", "TuneFailed", "tune"), ("Train", "TrainFailed", "train")):
+            check = states[failed]
+            self.assertEqual(check["Choices"][0]["Variable"], f"$.provider.{field}")
+            self.assertEqual(check["Choices"][0]["StringEquals"], "FARGATE_SPOT")
+            switch = states[check["Choices"][0]["Next"]]
+            self.assertEqual((switch["Result"], switch["ResultPath"], switch["Next"]), ("FARGATE", f"$.provider.{field}", step))
+            # Only Spot falls back: once the provider is on-demand the Default (the failure notice) is taken, so no loop.
+            self.assertEqual(check["Default"], "NotifyFailure")
+            retry = states[step]["Retry"][0]
+            self.assertIn("ECS.AmazonECSException", retry["ErrorEquals"])
+            self.assertLessEqual(retry["MaxAttempts"], 3)
 
     def test_tasks_get_a_public_ip_only_because_the_vpc_has_no_nat(self):
         network = machine()["States"]["Tune"]["Parameters"]["NetworkConfiguration"]["AwsvpcConfiguration"]
@@ -265,6 +287,14 @@ class MlflowOnEcsTests(unittest.TestCase):
 
 
 class EvidentlyOnEcsTests(unittest.TestCase):
+    def test_the_ui_container_has_a_health_check_on_the_page_it_serves(self):
+        container = load("evidently-ecs.yaml")["Resources"]["UiTaskDefinition"]["Properties"]["ContainerDefinitions"][0]
+        check = container["HealthCheck"]
+        self.assertEqual(check["Command"][:3], ["CMD", "python", "-c"])
+        self.assertIn("127.0.0.1:8000/api/version", check["Command"][3])
+        self.assertGreaterEqual(check["StartPeriod"], 60)          # the first start downloads the workspace from S3
+        self.assertGreaterEqual(check["Retries"], 3)
+
     def test_the_ui_has_no_inbound_rule_and_carries_the_power_tags(self):
         template = load("evidently-ecs.yaml")
         group = template["Resources"]["UiSecurityGroup"]["Properties"]

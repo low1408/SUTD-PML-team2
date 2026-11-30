@@ -35,6 +35,7 @@ Click a job to see its steps; the diagrams are in the **Summary** tab of the run
 | `scale-up` | Switches MLflow, Evidently and the database on. Optionally opens their pages to your address | `tools_which`, `tools_my_address` (`x.x.x.x/32`, or `everyone`) |
 | `scale-to-zero` | Switches them off and closes the browser rule. Stops the billing (about $0.10 an hour while on) | `tools_which` |
 | `verify` | Checks every component. A red Lambda line before the first model is served is expected | none (a served model is checked when the stack has one) |
+| `drift-check` | Read-only CloudFormation drift detection on the stack and every nested stack. It fails when a resource was changed by hand and lists the resource and the properties that differ. The changes the power actions make on purpose (an ECS service's desired count, the rule that opens the tool pages to your address) are notes, not failures. A stack that does not exist ends green. It also runs by itself every Sunday for `dev`, from workflow 1, and GitHub e-mails the repository owner when that run fails | none |
 | `teardown` | Empty confirm box: lists what would go. `sepsis-dev` (this environment's stack name): removes the stack and keeps data, keys and images. `sepsis-dev everything`: removes all of it. Anything else changes nothing | `teardown_confirm` |
 
 `deploy_mode`: `auto` runs only the stages the changes need; `stack and images only` never serves; `full deploy` also serves and

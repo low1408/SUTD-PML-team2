@@ -241,6 +241,39 @@ jobs:
           echo "### Images pushed for ${GITHUB_SHA:0:12}" >> "$GITHUB_STEP_SUMMARY"
           echo "A later deploy of this commit reuses them and skips the build." >> "$GITHUB_STEP_SUMMARY"
 
+  # Weekly, read-only: CloudFormation drift detection on the dev stack (a resource changed by hand). A failed scheduled run emails the
+  # repository owner. By hand, use workflow 2 with action drift-check (any environment). It is skipped on every run but the weekly one.
+  drift:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: dev
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: aws-ops-dev
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/aws-environment
+        with:
+          environment: dev
+          region: environment default
+          default-region: ${{ vars.AWS_REGION }}
+          account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          requirements-file: requirements/ci.txt
+
+      - name: Check for drift
+        shell: bash   # -o pipefail: a failure before the pipe must fail the step
+        env:
+          ENVIRONMENT: dev
+        run: bash scripts/aws_deploy.sh drift | tee -a "$GITHUB_STEP_SUMMARY"
+
   # CloudFormation structure and resource properties; no AWS credentials, nothing deployed.
   cloudformation:
     needs: changes
@@ -299,7 +332,7 @@ jobs:
   # The one required check. A job that was not needed is skipped, which is fine; a job that failed or was cancelled is not.
   ci-ok:
     if: always()
-    needs: [changes, guard, unit, docker-image, prebuild-images, cloudformation, audit, workflows]
+    needs: [changes, guard, unit, docker-image, prebuild-images, cloudformation, audit, workflows, drift]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
