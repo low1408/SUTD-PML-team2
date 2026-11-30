@@ -8,6 +8,8 @@
 #   bash scripts/aws_deploy.sh record-state          remember which stages ran for this commit (STAGES=stack,serve,...)
 #   bash scripts/aws_deploy.sh ready                 wait until the hosted tools (MLflow, Evidently UI) are running and healthy
 #   bash scripts/aws_deploy.sh diagnose              print why a deploy failed: stack events, then each service's stopped tasks and their logs
+#   bash scripts/aws_deploy.sh ensure-live          make the live alias serve the model just published (serve does this itself)
+#   bash scripts/aws_deploy.sh check-served         compare the bundle the live API reports with the one just published
 #   bash scripts/aws_deploy.sh stack                 create/update the stack (storage, MLflow App, roles, budget)
 #   bash scripts/aws_deploy.sh images                build and push the lambda, training and scoring images
 #   bash scripts/aws_deploy.sh stack-and-images      stack update and images in the safe order (images first when the stack exists)
@@ -57,7 +59,7 @@ SERVING_MODE="${SERVING_MODE:-lambda}"
 PLATFORM="${PLATFORM:-linux/amd64}"
 PYTHON="${PYTHON:-python}"
 TAG="${TAG:-$(git -C "$ROOT" rev-parse --short HEAD)}"
-STATE="$ROOT/artifacts/aws"
+STATE="${STATE:-$ROOT/artifacts/aws}"
 mkdir -p "$STATE"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
@@ -517,6 +519,53 @@ cmd_serve() {
   fi
   cmd_stack DeployScoringService=true "$image_param" \
     "ModelS3Uri=$(cat "$STATE/model_s3_uri")" "ModelSha256=$(cat "$STATE/model_sha256")"
+  ensure_live_serves_model
+}
+
+# The stack update changes the function ($LATEST) but SAM does not publish a new Lambda version when only a parameter value
+# changed (a new model, a renamed log group), so the `live` alias can keep serving the previous version: a release that
+# reports success while the old model answers (found on the first v2 to v3 release). After the update this checks which model
+# the live alias holds. When it is not the one just published: in an environment that shifts all at once (dev) it publishes a
+# version from $LATEST and moves the alias; where a canary protects traffic (staging, prod) it stops and says what to run.
+ensure_live_serves_model() {
+  [ "$SERVING_MODE" = lambda ] || return 0
+  local expected alias_arn function live latest version deployment
+  expected="$(cat "$STATE/model_sha256")"
+  alias_arn="$(output LiveAliasArn)"
+  [ -n "$alias_arn" ] || return 0
+  function="$(printf '%s' "$alias_arn" | cut -d: -f7)"
+  latest="$(aws lambda get-function-configuration --function-name "$function" --query 'Environment.Variables.MODEL_SHA256' --output text)"
+  [ "$latest" = "$expected" ] || fail "the stack update did not put model ${expected:0:12} on $function (it has ${latest:0:12}); read the update's events"
+  live="$(aws lambda get-function-configuration --function-name "$function:live" --query 'Environment.Variables.MODEL_SHA256' --output text)"
+  if [ "$live" = "$expected" ]; then
+    echo "The live alias of $function serves model ${expected:0:12}."
+    return 0
+  fi
+  deployment="$(aws cloudformation describe-stacks --stack-name "$STACK" \
+    --query "Stacks[0].Parameters[?ParameterKey=='DeploymentType'].ParameterValue | [0]" --output text 2>/dev/null | sed 's/^None$//')"
+  if [ -n "$deployment" ] && [ "$deployment" != AllAtOnce ]; then
+    fail "the live alias of $function still serves model ${live:0:12}, not ${expected:0:12}, and this environment shifts traffic by canary ($deployment). To switch it now: aws lambda publish-version --function-name $function, then aws lambda update-alias --function-name $function --name live --function-version <that version>"
+  fi
+  echo "The live alias of $function serves model ${live:0:12}, not the published ${expected:0:12}: SAM published no new version. Publishing one and moving the alias."
+  version="$(aws lambda publish-version --function-name "$function" --query Version --output text)"
+  aws lambda update-alias --function-name "$function" --name live --function-version "$version" >/dev/null
+  live="$(aws lambda get-function-configuration --function-name "$function:live" --query 'Environment.Variables.MODEL_SHA256' --output text)"
+  [ "$live" = "$expected" ] || fail "moved the live alias to version $version but it serves model ${live:0:12}, not ${expected:0:12}"
+  echo "The live alias now points at version $version (model ${expected:0:12})."
+}
+
+# check-served: ask the live API which bundle it serves (signed GET /health, tried again while the model loads) and compare it with the
+# bundle just published. A smoke test that only checks "it answers" passes for the old model too.
+cmd_check_served() {
+  local expected health got
+  expected="$(cat "$STATE/model_sha256")"
+  health="$(cmd_call --retries 4 GET /health)"
+  got="$(printf '%s' "$health" | "$PYTHON" -c 'import json, sys; print(json.load(sys.stdin).get("bundle_sha256", ""))')"
+  case "$got" in
+    "$expected"*|"${expected:0:${#got}}") [ -n "$got" ] || fail "the live API reported no bundle_sha256" ;;
+    *) fail "the live API serves bundle ${got:0:12}, not the published ${expected:0:12}: the release did not switch the model" ;;
+  esac
+  echo "The live API serves the published bundle ${expected:0:12}."
 }
 
 cmd_call() {
@@ -730,6 +779,8 @@ case "${1:-}" in
   retrain) cmd_retrain ;;
   publish) cmd_publish ;;
   serve) cmd_serve ;;
+  check-served) cmd_check_served ;;
+  ensure-live) ensure_live_serves_model ;;
   call) shift; cmd_call "$@" ;;
   power) shift; cmd_power "$@" ;;
   demo) cmd_demo ;;
