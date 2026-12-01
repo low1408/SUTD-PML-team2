@@ -35,10 +35,11 @@ on:
         type: choice
         options: [status, train, release, reject, stop-run, collect-results]
         default: status
-      train_force_prepare:
-        description: "[train] Prepare the data again (untick to reuse the data already prepared in S3)"
-        type: boolean
-        default: false
+      train_options:
+        description: "[train] Which models and data. The default reuses the data already prepared in S3 and trains the four standard models. all models also fits the three hand-written NumPy models (slower; each model's fit time is recorded for comparison)."
+        type: choice
+        options: [default, all models, prepare data again, all models and prepare data again]
+        default: default
       release_model_version:
         description: "[release] MODEL VERSION you reviewed in MLflow: a whole number such as 2 (not the run id)"
         default: ""
@@ -157,8 +158,11 @@ jobs:
       # The real data is copied once (a marker), MLflow is switched on if it is off, the pipeline is started and not followed.
       - name: Copy the data, switch MLflow on and start the pipeline
         env:
-          FORCE_PREPARE: ${{ inputs.train_force_prepare }}
-        run: bash scripts/aws_deploy.sh retrain
+          OPTIONS: ${{ inputs.train_options }}
+        run: |
+          case "$OPTIONS" in *"prepare data again"*) export FORCE_PREPARE=true ;; esac
+          case "$OPTIONS" in "all models"*) export INCLUDE_NUMPY_MODELS=true ;; esac
+          bash scripts/aws_deploy.sh retrain
 
       - name: Show the run that started
         shell: bash   # -o pipefail: a failure before the pipe must fail the step

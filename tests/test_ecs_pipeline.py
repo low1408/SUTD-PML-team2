@@ -115,6 +115,12 @@ class EcsPipelineTests(unittest.TestCase):
             self.assertIn("ECS.AmazonECSException", retry["ErrorEquals"])
             self.assertLessEqual(retry["MaxAttempts"], 3)
 
+    def test_train_takes_the_numpy_models_switch_from_the_execution_input(self):
+        self.assertEqual(env_of(machine()["States"]["Train"])["HP_include_numpy_models"], "$.numpy_models")
+        text = (ROOT / "scripts" / "aws_deploy.sh").read_text(encoding="utf-8")
+        self.assertIn('"numpy_models": "%s"', text)        # the start-execution input always carries the key
+        self.assertIn('INCLUDE_NUMPY_MODELS:-}" = true', text)
+
     def test_train_has_room_for_the_four_models_in_a_row(self):
         # The four candidates train one after another on the full data; 3600 s stopped a real run during the last model.
         template = load("pipeline-ecs.yaml")

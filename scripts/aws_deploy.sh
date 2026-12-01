@@ -616,12 +616,15 @@ cmd_pipeline() {
   # FORCE_PREPARE=true prepares the data again even though the stored data has the same settings: the skip only compares the
   # source, the limit and the seed, so a change to the preparation code needs this.
   local force=false; [ "${FORCE_PREPARE:-}" = true ] && force=true
-  input="$(printf '{"image_tag": "training-%s", "git_commit": "%s", "require_real_data": "%s", "prepare": "%s", "data_source": "%s", "limit": "%s", "trials": "%s", "instance_type": "%s", "force": "%s"}' \
-    "$TAG" "$(git -C "$ROOT" rev-parse HEAD)" "$real" "$prepare" "$source" "$limit" "$trials" "$instance_type" "$force")"
+  # INCLUDE_NUMPY_MODELS=true also fits the three hand-written NumPy models as candidates (the step is slower; every candidate's fit
+  # time is recorded in candidate_details.json and in MLflow).
+  local numpy=false; [ "${INCLUDE_NUMPY_MODELS:-}" = true ] && numpy=true
+  input="$(printf '{"image_tag": "training-%s", "git_commit": "%s", "require_real_data": "%s", "prepare": "%s", "data_source": "%s", "limit": "%s", "trials": "%s", "instance_type": "%s", "force": "%s", "numpy_models": "%s"}' \
+    "$TAG" "$(git -C "$ROOT" rev-parse HEAD)" "$real" "$prepare" "$source" "$limit" "$trials" "$instance_type" "$force" "$numpy")"
   local execution
   execution="$(aws stepfunctions start-execution --state-machine-arn "$arn" --query executionArn --output text --input "$input")"
   echo "$execution"
-  echo "Pipeline started: data=$source prepare=$prepare trials=$trials. It trains, writes the report, then emails the alert address and waits for: $0 approve <token>"
+  echo "Pipeline started: data=$source prepare=$prepare trials=$trials numpy_models=$numpy. It trains, writes the report, then emails the alert address and waits for: $0 approve <token>"
   echo "$execution" > "$STATE/pipeline_execution"
   [ "${WAIT:-}" = 1 ] && cmd_pipeline_wait "$execution"
   return 0
