@@ -182,7 +182,9 @@ class WorkflowTests(unittest.TestCase):
         self.assertLess(names.index("Images for this commit (skipped when they already exist)"),
                         names.index("Copy the data, switch MLflow on and start the pipeline"))
         start = next(s for s in train["steps"] if s.get("name", "").startswith("Copy the data"))
-        self.assertEqual(start["run"], "bash scripts/aws_deploy.sh retrain")            # data copy, MLflow on, pipeline, no wait
+        # data copy, MLflow on, pipeline, no wait; the form's choice only sets two switches before it
+        self.assertTrue(start["run"].rstrip().endswith("bash scripts/aws_deploy.sh retrain"))
+        self.assertEqual(start["env"]["OPTIONS"], "${{ inputs.train_options }}")
         script = (ROOT / "scripts" / "aws_deploy.sh").read_text(encoding="utf-8")
         retrain = script[script.index("cmd_retrain() {"):script.index("\n}\n", script.index("cmd_retrain() {"))]
         self.assertLess(retrain.index("cmd_fetch_data"), retrain.index("cmd_pipeline"))
