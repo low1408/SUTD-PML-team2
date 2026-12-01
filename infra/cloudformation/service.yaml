@@ -63,7 +63,7 @@ Resources:
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
     Properties:
-      LogGroupName: !Sub "/${EnvironmentName}/scoring-api"
+      LogGroupName: !Join ["", ["/", !Ref EnvironmentName, "/scoring-api-", !Select [2, !Split ["/", !Ref "AWS::StackId"]]]]   # the stack id keeps the name unique: the group outlives the stack
       RetentionInDays: 30
 
   TaskExecutionRole:

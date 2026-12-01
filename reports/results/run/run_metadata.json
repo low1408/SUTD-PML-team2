@@ -1,0 +1,61 @@
+{
+  "seed": 42,
+  "data_mode": "physionet",
+  "window_hours": 6,
+  "alarm_budget": 0.2,
+  "cooldown_hours": 6,
+  "feature_count": 276,
+  "feature_columns_sha256": "8416b94b46c872cef72306dae9ca63e6a064eaf807ed27b65333af9a2a597bf3",
+  "git_commit": "026d406d9329009757ff55735a6593df74cc70f5",
+  "python": "3.12.16",
+  "packages": {
+    "numpy": "2.5.4",
+    "pandas": "3.1.1",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.7.2",
+    "joblib": "1.6.0",
+    "pyarrow": "24.0.0"
+  },
+  "split_seed": 42,
+  "splits_csv_sha256": "c71b3b34f59a0bf0f5de724d94de211c65f0fee83d0f72a712fa6b77f358c800",
+  "source_parquet_sha256": "85f044951122bff3a18adaa1a5b8e86b620a752e14e6553b4c241b10706bba85",
+  "split_unit": "ICU stay (.psv record); not guaranteed person-disjoint",
+  "split_counts": {
+    "train": {
+      "stays": 11183,
+      "septic": 984
+    },
+    "calibration": {
+      "stays": 3051,
+      "septic": 269
+    },
+    "validation": {
+      "stays": 3051,
+      "septic": 268
+    },
+    "internal_test": {
+      "stays": 3051,
+      "septic": 269
+    },
+    "external_test": {
+      "stays": 20000,
+      "septic": 1142
+    }
+  },
+  "splits_summary_sha256": "a1a2f341a9bac4e8df2e93240df059164f5e00f1f503f9ebcaf6f2d79b56d9c4",
+  "models_config_sha256": "261fe19af590aeb62d708d6ba700663c58c194260a040b5348b75b03b820f653",
+  "split_sizes": {
+    "train": {
+      "stays": 11183,
+      "hours": 435449
+    },
+    "calibration": {
+      "stays": 3051,
+      "hours": 117195
+    },
+    "validation": {
+      "stays": 3051,
+      "hours": 118668
+    }
+  }
+}

@@ -1,0 +1,114 @@
+# Release, button 2 of 3: after you have reviewed the trained model. Promotes the version, answers the pipeline's approval,
+# waits for the one frozen evaluation and the publish (minutes), then serves the model on Lambda and smoke-tests it.
+# Each step is a job of its own, so each gets a fresh AWS login and stays well under an hour. Promote and approve stay
+# separate steps that run as different task roles, so the two-role control of the release is unchanged.
+# It sets no concurrency group: the called workflows have theirs, and they run one after the other.
+name: 5 Release · 2 approve and serve
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment (staging and prod wait for their reviewers)
+        type: choice
+        options: [dev, staging, prod]
+        default: dev
+      region:
+        description: AWS region of the deployment
+        type: choice
+        options: [environment default, ap-southeast-1, ap-southeast-2]
+        default: environment default
+      model_version:
+        description: Version number of the model you reviewed (digits only, from the approval e-mail or the MLflow UI)
+        required: true
+
+permissions:
+  contents: read
+  id-token: write   # OIDC token for AWS; no stored credentials
+
+jobs:
+  promote:
+    uses: ./.github/workflows/model-release.yml
+    with:
+      environment: ${{ inputs.environment }}
+      region: ${{ inputs.region }}
+      operation: promote
+      model_version: ${{ inputs.model_version }}
+
+  approve:
+    needs: promote
+    uses: ./.github/workflows/model-release.yml
+    with:
+      environment: ${{ inputs.environment }}
+      region: ${{ inputs.region }}
+      operation: answer approval
+      decision: approve
+
+  publish:
+    needs: approve
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/aws-environment
+        id: target
+        with:
+          environment: ${{ inputs.environment }}
+          region: ${{ inputs.region }}
+          default-region: ${{ vars.AWS_REGION }}
+          account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          requirements-file: requirements/ci.txt
+
+      # The frozen evaluation and the write-once publish take minutes; this follows them and fails if the run does not succeed.
+      - name: Wait for the evaluation and the publish
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: python scripts/aws_pipeline_status.py wait --stack "sepsis-$ENVIRONMENT" --region "$AWS_REGION" --timeout-minutes 40 | tee -a "$GITHUB_STEP_SUMMARY"
+
+  serve:
+    needs: publish
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: ${{ inputs.environment }}
+      region: ${{ inputs.region }}
+      mode: auto
+      retrain: "no"
+
+  next:
+    needs: [promote, approve, publish, serve]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: What to do next
+        env:
+          PROMOTE: ${{ needs.promote.result }}
+          APPROVE: ${{ needs.approve.result }}
+          PUBLISH: ${{ needs.publish.result }}
+          SERVE: ${{ needs.serve.result }}
+        run: |
+          {
+            echo "### Release 2 of 3"
+            echo "| Step | Result |"
+            echo "|---|---|"
+            echo "| promote | $PROMOTE |"
+            echo "| answer approval | $APPROVE |"
+            echo "| evaluation and publish | $PUBLISH |"
+            echo "| serve and smoke test | $SERVE |"
+            if [ "$SERVE" = success ]; then
+              echo "- The model is served. Run **5 Release · 3 demo and monitor**."
+            elif [ "$PROMOTE" != success ]; then
+              echo "- Promote failed (nothing was approved). Check the version number and that the run reached WaitForApproval (**3 Model · pipeline**, action status)."
+            elif [ "$APPROVE" != success ]; then
+              echo "- The approval was not answered. Nothing is waiting, or the run is not at WaitForApproval yet: check **3 Model · pipeline**, action status."
+            elif [ "$PUBLISH" != success ]; then
+              echo "- The evaluation or the publish did not finish. Read the **publish** job, or **3 Model · pipeline** action status for the failed step."
+            else
+              echo "- The model is published but serving failed. Run **2 Env · deploy** (mode auto, retrain no) once you have read its failed step."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

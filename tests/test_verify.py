@@ -69,6 +69,13 @@ class VerifyTests(unittest.TestCase):
             verify.check_function(result, Namespace(), [], {}, expect)
             self.assertEqual(statuses(result)["Lambda scoring function"], wanted)
 
+    def test_a_missing_function_after_expect_model_says_what_to_do(self):
+        result = verify.Result()
+        verify.check_function(result, Namespace(), [], {}, True)
+        detail = " ".join(str(line) for line in result.rows if "Lambda scoring function" in str(line))
+        self.assertIn("no model has been served", detail)
+        self.assertIn("full deploy", detail)
+
     def test_the_function_url_is_read_from_the_live_alias(self):
         """AWS answers ResourceNotFoundException for the unqualified function: the URL belongs to the alias (first full deploy)."""
         items = [{"type": "AWS::Lambda::Function", "logical": "ScoringFunction", "physical": "sepsis-dev-scoring"}]
@@ -189,6 +196,24 @@ class VerifyTests(unittest.TestCase):
         self.assertEqual(statuses(fargate)["ECR scoring-repo"], "FAIL")
         self.assertEqual(statuses(fargate)["ECR lambda-repo"], "PASS")
 
+    def test_a_model_is_expected_exactly_when_the_stack_has_an_api_address(self):
+        from unittest import mock
+        for outputs, wanted in (({"ApiBaseUrl": "https://x"}, True), ({}, False)):
+            seen = []
+            cloudformation = mock.MagicMock()
+            cloudformation.describe_stacks.return_value = {"Stacks": [{"Outputs": [{"OutputKey": k, "OutputValue": v} for k, v in outputs.items()]}]}
+            session = mock.MagicMock()
+            session.client.return_value = cloudformation
+
+            def stop(_result, _outputs, expect, seen=seen):
+                seen.append(expect)
+                raise RuntimeError("enough")
+            with mock.patch.object(verify, "resources", return_value=[]), mock.patch.object(verify, "guarded"), \
+                    mock.patch.object(verify, "check_outputs", side_effect=stop):
+                with self.assertRaises(RuntimeError):
+                    verify.verify(session, "s", "r", expect_model="if-served")
+            self.assertEqual(seen, [wanted])
+
     def test_missing_outputs_fail(self):
         result = verify.Result()
         verify.check_outputs(result, {"ArtifactBucketName": "b"}, False)
@@ -196,15 +221,16 @@ class VerifyTests(unittest.TestCase):
 
     def test_script_and_workflows(self):
         self.assertIn("aws_verify.py", (ROOT / "scripts" / "aws_deploy.sh").read_text(encoding="utf-8"))
-        workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "verify.yml").read_text(encoding="utf-8"))
+        workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "2-env-lifecycle.yml").read_text(encoding="utf-8"))
         self.assertEqual(workflow["permissions"]["id-token"], "write")
-        self.assertIn("ap-southeast-2", workflow[True]["workflow_dispatch"]["inputs"]["region"]["options"])
-        deploy = yaml.safe_load((ROOT / ".github" / "workflows" / "deploy.yml").read_text(encoding="utf-8"))
-        names = [step.get("name") for step in deploy["jobs"]["deploy"]["steps"]]
+        inputs = workflow[True]["workflow_dispatch"]["inputs"]
+        self.assertIn("ap-southeast-2", inputs["region"]["options"])
+        self.assertIn("verify", inputs["action"]["options"])
+        names = [step.get("name") for step in workflow["jobs"]["deploy-serve"]["steps"]]
         self.assertIn("Verify every deployed component", names)
-        # Only the state record, the failure diagnosis and the summary of next steps may come after the verification.
+        # Only the state record and the failure diagnosis may come after the verification.
         self.assertEqual(names[names.index("Verify every deployed component") + 1:],
-                         ["Remember what this deploy did", "Diagnose the failure", "What to do next"])
+                         ["Remember what this deploy did", "Diagnose the failure"])
 
 
 if __name__ == "__main__":

@@ -206,11 +206,23 @@ Resources:
           PortMappings:
             - ContainerPort: 8000
           Command:
-            - sepsis_warning.evidently_job
+            - sepsis_warning.monitoring.evidently_job
             - ui
           Environment:
             - Name: ARTIFACT_BUCKET
               Value: !Ref ArtifactBucketName
+          # The UI answers /api/version once it serves. Without a check ECS only knows the process is alive, not that the page
+          # works; with it a hung UI is replaced, and the deploy's readiness gate waits for a healthy task.
+          HealthCheck:
+            Command:
+              - CMD
+              - python
+              - -c
+              - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/version', timeout=4)"
+            Interval: 30
+            Timeout: 6
+            Retries: 3
+            StartPeriod: 90
           LogConfiguration:
             LogDriver: awslogs
             Options:
@@ -273,7 +285,7 @@ Resources:
           Image: !Ref ToolsImageUri
           Essential: true
           Command:
-            - sepsis_warning.evidently_job
+            - sepsis_warning.monitoring.evidently_job
             - report
           Environment:
             - Name: ARTIFACT_BUCKET

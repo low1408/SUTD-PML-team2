@@ -1,0 +1,102 @@
+# Checks a deployment or shows, starts or stops the services that bill while on: MLflow, Evidently and the database.
+# Training steps and the scoring Lambda cost nothing between uses, so they are not touched.
+#
+#   status  what is on, what it costs per hour, anything that cannot be stopped (load balancer, NAT gateway)
+#   start   database, then the services; --allow opens the tool UIs to one address (your own, x.x.x.x/32)
+#   stop    services to zero, database stopped, browser access closed; refuses while a pipeline step runs
+#
+# Same GitHub environments, variables and OIDC roles as deploy.yml.
+name: 2 Env · power and verify
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment
+        type: choice
+        options: [dev, staging, prod]
+        default: dev
+      region:
+        description: AWS region of the deployment
+        type: choice
+        options: [environment default, ap-southeast-1, ap-southeast-2]
+        default: environment default
+      action:
+        description: Verify the deployment, inspect costs, start services or stop billable services
+        type: choice
+        options: [verify, status, start, stop]
+        default: status
+      expect_model:
+        description: Verify only. Also require the scoring function and a signed health response
+        type: boolean
+        default: false
+      component:
+        description: Which tools (starting the MLflow server also starts its database)
+        type: choice
+        options: [all, mlflow, evidently, database]
+        default: all
+      allow_cidr:
+        description: Start only. Your address as x.x.x.x/32 to open the tool UIs in a browser (empty = keep them closed)
+        default: ""
+      allow_anywhere:
+        description: Start only. Allow 0.0.0.0/0 in the box above (the tools have no login; use for a short demo only)
+        type: boolean
+        default: false
+      force:
+        description: Stop only. Also stop while a pipeline step is running
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write   # OIDC token for AWS; no stored credentials
+
+concurrency:
+  group: aws-ops-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  power:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: ${{ inputs.environment }}
+    env:
+      ENVIRONMENT: ${{ inputs.environment }}
+      CONFIRM_PROD: ${{ inputs.environment == 'prod' && 'yes' || '' }}
+      TAG: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/aws-environment
+        id: target
+        with:
+          environment: ${{ inputs.environment }}
+          region: ${{ inputs.region }}
+          default-region: ${{ vars.AWS_REGION }}
+          account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          requirements-file: requirements/ci.txt
+
+      - name: Verify the deployment
+        if: inputs.action == 'verify'
+        env:
+          EXPECT: ${{ inputs.expect_model && '--expect-model' || '' }}
+        run: bash scripts/aws_deploy.sh verify --tag "" ${EXPECT:+"$EXPECT"}
+
+      # Inputs go through the environment, never into the script text.
+      - name: Power ${{ inputs.action }}
+        if: inputs.action != 'verify'
+        env:
+          ACTION: ${{ inputs.action }}
+          COMPONENT: ${{ inputs.component }}
+          ALLOW_CIDR: ${{ inputs.allow_cidr }}
+          ALLOW_ANYWHERE: ${{ inputs.allow_anywhere }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          args=("$ACTION" --component "$COMPONENT")
+          if [ "$ACTION" = start ] && [ -n "$ALLOW_CIDR" ]; then args+=(--allow-cidr "$ALLOW_CIDR"); fi
+          if [ "$ACTION" = start ] && [ "$ALLOW_ANYWHERE" = true ]; then args+=(--allow-anywhere); fi
+          if [ "$ACTION" = stop ] && [ "$FORCE" = true ]; then args+=(--force); fi
+          bash scripts/aws_deploy.sh power "${args[@]}"

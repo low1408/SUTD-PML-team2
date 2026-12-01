@@ -1,0 +1,100 @@
+# Release, button 3 of 3: after the model is served. Sends traffic through the live API so the prediction log fills, builds the
+# Evidently reference, waits for the log to be delivered, then makes the first drift report.
+# The prediction log reaches S3 through Firehose, which buffers for up to 5 minutes, so there is a 6 minute pause before the
+# report (Evidently needs 200 or more requests; the traffic sends one per stay).
+# It sets no concurrency group: the called workflows have theirs, and they run one after the other.
+name: 5 Release · 3 demo and monitor
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment (staging and prod wait for their reviewers)
+        type: choice
+        options: [dev, staging, prod]
+        default: dev
+      region:
+        description: AWS region of the deployment
+        type: choice
+        options: [environment default, ap-southeast-1, ap-southeast-2]
+        default: environment default
+      split:
+        description: Which stays to send (external_test is hospital B and needs the frozen evaluation, which button 2 has done)
+        type: choice
+        options: [external_test, internal_test, validation]
+        default: external_test
+      stays:
+        description: How many different stays to send (the report needs at least 200)
+        default: "300"
+      days:
+        description: Days of prediction log for the report
+        default: "1"
+
+permissions:
+  contents: read
+  id-token: write   # OIDC token for AWS; no stored credentials
+
+jobs:
+  traffic:
+    uses: ./.github/workflows/demo.yml
+    with:
+      environment: ${{ inputs.environment }}
+      region: ${{ inputs.region }}
+      mode: traffic
+      split: ${{ inputs.split }}
+      stays: ${{ inputs.stays }}
+
+  reference:
+    needs: traffic
+    uses: ./.github/workflows/monitor.yml
+    with:
+      environment: ${{ inputs.environment }}
+      region: ${{ inputs.region }}
+      action: reference
+
+  settle:
+    needs: reference
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Let the prediction log reach S3 (Firehose buffers for up to 5 minutes)
+        run: sleep 360
+
+  report:
+    needs: settle
+    uses: ./.github/workflows/monitor.yml
+    with:
+      environment: ${{ inputs.environment }}
+      region: ${{ inputs.region }}
+      action: report
+      days: ${{ inputs.days }}
+
+  next:
+    needs: [traffic, reference, settle, report]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: What to do next
+        env:
+          TRAFFIC: ${{ needs.traffic.result }}
+          REFERENCE: ${{ needs.reference.result }}
+          REPORT: ${{ needs.report.result }}
+        run: |
+          {
+            echo "### Release 3 of 3"
+            echo "| Step | Result |"
+            echo "|---|---|"
+            echo "| traffic through the API | $TRAFFIC |"
+            echo "| Evidently reference | $REFERENCE |"
+            echo "| drift report | $REPORT |"
+            if [ "$REPORT" = success ]; then
+              echo "- Open the Evidently UI (**2 Env · power and verify**, action status prints the address). It restarts itself within about a minute of the new report."
+              echo "- Optional next: **4 Ops · performance**, then **3 Model · collect-results** (dry_run first) once you are finished."
+              echo "- When you are done, run **2 Env · power and verify** with action stop so nothing bills."
+            elif [ "$TRAFFIC" != success ]; then
+              echo "- The traffic run failed. Check that the model is served (**2 Env · power and verify**, action verify with expect_model)."
+            else
+              echo "- Read the failed job above. The reference needs the prepared data and MLflow switched on (**power** action start)."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

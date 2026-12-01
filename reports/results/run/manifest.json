@@ -1,0 +1,45 @@
+{
+  "format": 1,
+  "created_at": "2026-11-30T13:35:00+00:00",
+  "model_name": "random_forest",
+  "threshold": 0.05,
+  "cooldown_hours": 6,
+  "window_hours": 6,
+  "synthetic": false,
+  "feature_count": 276,
+  "feature_columns_sha256": "8416b94b46c872cef72306dae9ca63e6a064eaf807ed27b65333af9a2a597bf3",
+  "contract_code_sha256": "cdb5a11fea22016cd05cafc055c94d6f47f12e3f2f264a2b7ab0ed153a35a7cc",
+  "model_family": "scikit-learn",
+  "model_code_sha256": null,
+  "models_config_sha256": "261fe19af590aeb62d708d6ba700663c58c194260a040b5348b75b03b820f653",
+  "python": "3.12.16",
+  "packages": {
+    "numpy": "2.5.4",
+    "pandas": "3.1.1",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.7.2",
+    "joblib": "1.6.0"
+  },
+  "lineage": {
+    "seed": 42,
+    "data_mode": "physionet",
+    "alarm_budget": 0.2,
+    "git_commit": "026d406d9329009757ff55735a6593df74cc70f5",
+    "split_seed": 42,
+    "splits_csv_sha256": "c71b3b34f59a0bf0f5de724d94de211c65f0fee83d0f72a712fa6b77f358c800",
+    "source_parquet_sha256": "85f044951122bff3a18adaa1a5b8e86b620a752e14e6553b4c241b10706bba85"
+  },
+  "validation": {
+    "auroc": 0.816740113489701,
+    "average_precision": 0.12132884191118679,
+    "brier_score": 0.020055913220581232,
+    "normalized_hourly_utility": 0.37898565341267276,
+    "utility_standard_error": 0.025861521391275077,
+    "utility_ci_low": 0.33112397179015646,
+    "utility_ci_high": 0.43139069330560187,
+    "false_alert_events_per_nonseptic_patient_day": 0.1769167930913759,
+    "early_detection_recall": 0.5614754098360656,
+    "patients": 3051
+  },
+  "bundle_sha256": "e1686e4e12107db551b798c20783702da16b489dc372e99e9970e08a71b8352b"
+}

@@ -122,10 +122,14 @@ def leftovers(clients: dict, prefix: str, region: str) -> list[tuple[str, str]]:
     table = f"{prefix}-stay-state"
     if exists(clients["dynamodb"].describe_table, TableName=table):
         found.append(("AWS::DynamoDB::Table", table))
-    for group in (f"/aws/lambda/{prefix}-scoring", f"/aws/lambda/{prefix}-drift", f"/{prefix}/scoring-api"):
-        described = clients["logs"].describe_log_groups(logGroupNamePrefix=group) or {}
-        if any(g.get("logGroupName") == group for g in described.get("logGroups", [])):
-            found.append(("AWS::Logs::LogGroup", group))
+    # The Lambda log groups carry the id of the stack that made them (so a new stack never collides with an old group): every group
+    # with the prefix goes, and so does the fixed-name group an older template made.
+    for group_prefix, exact in ((f"/aws/lambda/{prefix}-scoring", False), (f"/aws/lambda/{prefix}-drift", False), (f"/{prefix}/scoring-api", False)):
+        described = clients["logs"].describe_log_groups(logGroupNamePrefix=group_prefix) or {}
+        for group in described.get("logGroups", []):
+            name = group.get("logGroupName", "")
+            if name == group_prefix or (not exact and name.startswith(group_prefix + "-")):
+                found.append(("AWS::Logs::LogGroup", name))
     try:  # keys carry the tag Name=<prefix>-artifacts-key; the alias is removed by the rollback
         for page in clients["kms"].get_paginator("list_keys").paginate():
             for key in page.get("Keys", []):

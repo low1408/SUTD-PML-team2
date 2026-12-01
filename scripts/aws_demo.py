@@ -73,7 +73,7 @@ def run(session, stack: str, region: str, *, split: str, beds: int, seed: int, d
     outputs = {o["OutputKey"]: o["OutputValue"] for o in described.get("Outputs", [])}
     api, bucket = outputs.get("ApiBaseUrl"), outputs.get("ArtifactBucketName")
     if not api or not bucket:
-        raise ValueError("the stack has no scoring endpoint yet: run the deploy workflow with steps 'full deploy' first")
+        raise ValueError("the stack has no scoring endpoint yet: run workflow 2 with action deploy (mode full deploy) first")
     health = signed_health(session, region)(api.rstrip("/") + "/health")
     out(f"Serving {health.get('model_name')} version {health.get('model_version')} "
         f"(bundle {str(health.get('bundle_sha256'))[:12]}, synthetic={health.get('synthetic_model')})")
@@ -162,7 +162,7 @@ def traffic(session, stack: str, region: str, *, split: str, stays: int, seed: i
     outputs = {o["OutputKey"]: o["OutputValue"] for o in described.get("Outputs", [])}
     api, bucket = outputs.get("ApiBaseUrl"), outputs.get("ArtifactBucketName")
     if not api or not bucket:
-        raise ValueError("the stack has no scoring endpoint yet: run the deploy workflow first")
+        raise ValueError("the stack has no scoring endpoint yet: run workflow 2 with action deploy first")
     health = signed_health(session, region)(api.rstrip("/") + "/health")
     out(f"Serving {health.get('model_name')} version {health.get('model_version')} "
         f"(bundle {str(health.get('bundle_sha256'))[:12]}, synthetic={health.get('synthetic_model')})")
@@ -177,10 +177,10 @@ def traffic(session, stack: str, region: str, *, split: str, stays: int, seed: i
             s3.download_file(bucket, f"data/{data_folder}/{name}", str(temp / name))
         from argparse import Namespace
 
-        from sepsis_warning import cli
-        from sepsis_warning.ward import _post_json
+        from sepsis_warning.data.cohorts import load_cohorts
+        from sepsis_warning.reporting.ward import _post_json
 
-        cohorts, _ = cli.load_cohorts(Namespace(data=temp / "combined.parquet", splits=temp / "splits.csv", seed=seed))
+        cohorts, _ = load_cohorts(Namespace(data=temp / "combined.parquet", splits=temp / "splits.csv", seed=seed))
         chosen = pick_traffic(cohorts[split], stays, max_hours, seed)
         out(f"Sending {len(chosen)} stays of {split} to /score on {workers} threads ...")
         base = api.rstrip("/")

@@ -43,15 +43,17 @@ class EcsPipelineTests(unittest.TestCase):
     def test_the_states_run_in_the_same_order_as_the_sagemaker_pipeline(self):
         states = machine()["States"]
         self.assertEqual(machine()["StartAt"], "RegisterTaskDefinition")
-        self.assertEqual(states["RegisterTaskDefinition"]["Next"], "CheckPrepare")
+        self.assertEqual(states["RegisterTaskDefinition"]["Next"], "ChooseProviders")
+        self.assertEqual(states["ChooseProviders"]["Next"], "CheckPrepare")
         self.assertEqual(states["CheckPrepare"]["Default"], "Tune")
         chain = [("PrepareData", "PreparedOk", "Tune"), ("Tune", "TunedOk", "Train"),
                  ("Train", "TrainedOk", "WaitForApproval"), ("EvaluateAndPublish", "PublishedOk", "NotifyPublished")]
+        failure = {"Tune": "TuneFailed", "Train": "TrainFailed"}     # Spot steps get one more try on on-demand
         for step, check, following in chain:
             self.assertEqual(states[step]["Next"], check, step)
             # A non-zero exit code stops the pipeline; anything else (including a result without the field, because the
             # Step Functions page does not document that shape) continues, with failures raised by the integration caught.
-            self.assertEqual(states[check]["Choices"][0]["Next"], "NotifyFailure", check)
+            self.assertEqual(states[check]["Choices"][0]["Next"], failure.get(step, "NotifyFailure"), check)
             self.assertEqual(states[check]["Default"], following, check)
             condition = json.dumps(states[check]["Choices"][0])
             self.assertIn("ExitCode", condition)
@@ -66,12 +68,16 @@ class EcsPipelineTests(unittest.TestCase):
     def test_every_task_failure_ends_in_the_failure_notice(self):
         for name, state in machine()["States"].items():
             if state["Type"] == "Task" and name not in ("NotifyFailure", "NotifyPublished"):
-                self.assertEqual(state["Catch"][0]["Next"], "NotifyFailure", name)
+                expected = {"Tune": "TuneFailed", "Train": "TrainFailed"}.get(name, "NotifyFailure")
+                self.assertEqual(state["Catch"][0]["Next"], expected, name)
+        # ... and a failed on-demand attempt, or a failure that was not on Spot, ends there too.
+        for name in ("TuneFailed", "TrainFailed"):
+            self.assertEqual(machine()["States"][name]["Default"], "NotifyFailure", name)
 
     def test_steps_run_the_ecs_entry_point_with_the_same_modes_and_channels(self):
         states = machine()["States"]
         container = machine()["States"]["RegisterTaskDefinition"]["Parameters"]["ContainerDefinitions"][0]
-        self.assertEqual(container["EntryPoint"], ["python", "-m", "sepsis_warning.ecs_job"])
+        self.assertEqual(container["EntryPoint"], ["python", "-m", "sepsis_warning.adapters.aws.ecs_job"])
         self.assertEqual(container["LogConfiguration"]["LogDriver"], "awslogs")
         self.assertEqual(env_of(states["PrepareData"])["HP_mode"], "prepare")
         self.assertNotIn("CH_data", env_of(states["PrepareData"]))               # it makes the data
@@ -89,9 +95,39 @@ class EcsPipelineTests(unittest.TestCase):
         provider = lambda n: states[n]["Parameters"]["CapacityProviderStrategy"][0]["CapacityProvider"]  # noqa: E731
         self.assertEqual(provider("PrepareData"), "FARGATE")
         self.assertEqual(provider("EvaluateAndPublish"), "FARGATE")
-        self.assertEqual(provider("Tune"), "${WorkProvider}")
-        self.assertEqual(provider("Train"), "${WorkProvider}")
+        choose = states["ChooseProviders"]["Result"]
+        self.assertEqual((choose["tune"], choose["train"]), ("${WorkProvider}", "${WorkProvider}"))
+        self.assertEqual(states["Tune"]["Parameters"]["CapacityProviderStrategy"][0]["CapacityProvider.$"], "$.provider.tune")
+        self.assertEqual(states["Train"]["Parameters"]["CapacityProviderStrategy"][0]["CapacityProvider.$"], "$.provider.train")
         self.assertNotIn("LaunchType", states["Tune"]["Parameters"])      # it cannot be combined with a capacity provider
+
+    def test_a_failed_spot_step_runs_once_more_on_demand_and_never_loops(self):
+        states = machine()["States"]
+        for step, failed, field in (("Tune", "TuneFailed", "tune"), ("Train", "TrainFailed", "train")):
+            check = states[failed]
+            self.assertEqual(check["Choices"][0]["Variable"], f"$.provider.{field}")
+            self.assertEqual(check["Choices"][0]["StringEquals"], "FARGATE_SPOT")
+            switch = states[check["Choices"][0]["Next"]]
+            self.assertEqual((switch["Result"], switch["ResultPath"], switch["Next"]), ("FARGATE", f"$.provider.{field}", step))
+            # Only Spot falls back: once the provider is on-demand the Default (the failure notice) is taken, so no loop.
+            self.assertEqual(check["Default"], "NotifyFailure")
+            retry = states[step]["Retry"][0]
+            self.assertIn("ECS.AmazonECSException", retry["ErrorEquals"])
+            self.assertLessEqual(retry["MaxAttempts"], 3)
+
+    def test_train_takes_the_numpy_models_switch_from_the_execution_input(self):
+        self.assertEqual(env_of(machine()["States"]["Train"])["HP_include_numpy_models"], "$.numpy_models")
+        text = (ROOT / "scripts" / "aws_deploy.sh").read_text(encoding="utf-8")
+        self.assertIn('"numpy_models": "%s"', text)        # the start-execution input always carries the key
+        self.assertIn('INCLUDE_NUMPY_MODELS:-}" = true', text)
+
+    def test_train_has_room_for_the_four_models_in_a_row(self):
+        # The four candidates train one after another on the full data; 3600 s stopped a real run during the last model.
+        template = load("pipeline-ecs.yaml")
+        parameter = template["Parameters"]["TrainTimeoutSeconds"]
+        self.assertGreaterEqual(parameter["Default"], 10800)
+        self.assertEqual(machine()["States"]["Train"]["TimeoutSeconds"], "TrainTimeoutSeconds")   # the !Ref, read as its name
+        self.assertGreaterEqual(machine()["States"]["Tune"]["TimeoutSeconds"], 10800)
 
     def test_tasks_get_a_public_ip_only_because_the_vpc_has_no_nat(self):
         network = machine()["States"]["Tune"]["Parameters"]["NetworkConfiguration"]["AwsvpcConfiguration"]
@@ -237,7 +273,7 @@ class MlflowOnEcsTests(unittest.TestCase):
         self.assertEqual([s["Name"] for s in definition["Secrets"]], ["DB_PASSWORD"])
         names = {e["Name"] for e in definition["Environment"]}
         self.assertNotIn("DB_PASSWORD", names)
-        self.assertEqual(definition["Command"], ["sepsis_warning.mlflow_server"])
+        self.assertEqual(definition["Command"], ["sepsis_warning.lifecycle.mlflow_server"])
 
     def test_root_wires_the_flags_and_the_rules(self):
         root = load("root.yaml")
@@ -260,11 +296,19 @@ class MlflowOnEcsTests(unittest.TestCase):
         lock = (ROOT / "requirements" / "tools.txt").read_text(encoding="utf-8")
         for package in ("mlflow==", "psycopg2-binary==", "evidently=="):
             self.assertIn(package, lock)
-        ci = (ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
+        ci = (ROOT / ".github" / "workflows" / "1-ci-build.yml").read_text(encoding="utf-8")
         self.assertIn("scoring lambda training tools", ci)
 
 
 class EvidentlyOnEcsTests(unittest.TestCase):
+    def test_the_ui_container_has_a_health_check_on_the_page_it_serves(self):
+        container = load("evidently-ecs.yaml")["Resources"]["UiTaskDefinition"]["Properties"]["ContainerDefinitions"][0]
+        check = container["HealthCheck"]
+        self.assertEqual(check["Command"][:3], ["CMD", "python", "-c"])
+        self.assertIn("127.0.0.1:8000/api/version", check["Command"][3])
+        self.assertGreaterEqual(check["StartPeriod"], 60)          # the first start downloads the workspace from S3
+        self.assertGreaterEqual(check["Retries"], 3)
+
     def test_the_ui_has_no_inbound_rule_and_carries_the_power_tags(self):
         template = load("evidently-ecs.yaml")
         group = template["Resources"]["UiSecurityGroup"]["Properties"]
@@ -303,14 +347,16 @@ class EvidentlyOnEcsTests(unittest.TestCase):
         self.assertEqual(dev["EnableEvidently"], "true")
 
     def test_the_monitor_workflow_is_manual_and_uses_the_two_commands(self):
-        workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "monitor.yml").read_text(encoding="utf-8"))
+        workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "4-demo-and-monitor.yml").read_text(encoding="utf-8"))
         self.assertEqual(set(workflow[True]), {"workflow_dispatch"})
-        self.assertEqual(workflow[True]["workflow_dispatch"]["inputs"]["action"]["options"], ["report", "reference"])
-        text = (ROOT / ".github" / "workflows" / "monitor.yml").read_text(encoding="utf-8")
+        options = workflow[True]["workflow_dispatch"]["inputs"]["step"]["options"]
+        self.assertTrue({"monitor-reference", "monitor-report", "all"} <= set(options))
+        text = (ROOT / ".github" / "workflows" / "4-demo-and-monitor.yml").read_text(encoding="utf-8")
         self.assertIn("monitor-reference", text)
         self.assertIn("monitor-report", text)
-        for step in workflow["jobs"]["monitor"]["steps"]:
-            self.assertNotIn("${{ inputs.", step.get("run", ""))
+        for job in ("reference", "report"):
+            for step in workflow["jobs"][job]["steps"]:
+                self.assertNotIn("${{ inputs.", step.get("run", ""))
         script = (ROOT / "scripts" / "aws_deploy.sh").read_text(encoding="utf-8")
         self.assertIn("monitor-reference) cmd_monitor_reference", script)
         self.assertIn("monitor-report) cmd_monitor_report", script)
@@ -334,4 +380,4 @@ class FailFastTests(unittest.TestCase):
         self.assertIn('outputs.get("ServingMode", "lambda")', (ROOT / "scripts" / "aws_verify.py").read_text(encoding="utf-8"))
 
     def test_the_deploy_workflow_builds_the_images_side_by_side(self):
-        self.assertIn('IMAGES_PARALLEL: "1"', (ROOT / ".github" / "workflows" / "deploy.yml").read_text(encoding="utf-8"))
+        self.assertIn('IMAGES_PARALLEL: "1"', (ROOT / ".github" / "workflows" / "2-env-lifecycle.yml").read_text(encoding="utf-8"))

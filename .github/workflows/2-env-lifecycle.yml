@@ -1,0 +1,468 @@
+# Workflow 2: the AWS environment. Create or update it, switch the tools on and off, check it, remove it.
+# Nothing here trains or approves a model (workflow 3) or sends traffic (workflow 4).
+#
+# Pick ONE `action`; only the fields for that action are used (the label of each field starts with the action it belongs to).
+# Every action is a few jobs, so the run page draws a small graph of what is happening. Each AWS job logs in again, so no job
+# outlives the one-hour AWS login, and the first job of every run draws the stages of the action you chose.
+#
+# Needs the GitHub environments dev, staging and prod with the variables AWS_ACCOUNT_ID, AWS_REGION and AWS_DEPLOY_ROLE_ARN
+# (and BUDGET_EMAIL and ALERT_EMAIL); give staging and prod required reviewers. See docs/WORKFLOWS.md.
+name: 2. Environment · deploy, tools, check, teardown
+run-name: 2 Environment · ${{ inputs.action }} · ${{ inputs.environment }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Which environment (staging and prod wait for their reviewers)
+        type: choice
+        options: [dev, staging, prod]
+        default: dev
+      region:
+        description: AWS region
+        type: choice
+        options: [environment default, ap-southeast-1, ap-southeast-2]
+        default: environment default
+      action:
+        description: "WHAT TO DO. deploy = create or update the environment. scale-up = switch MLflow, Evidently and the database on. scale-to-zero = switch them off (stops the billing). status = what runs and what it costs. verify = check every component. drift-check = find resources changed by hand (read-only). teardown = remove the environment."
+        type: choice
+        options: [deploy, scale-up, scale-to-zero, status, verify, drift-check, teardown]
+        default: status
+      deploy_mode:
+        description: "[deploy] auto = only the stages the changes need. dry run = print the plan, change nothing. stack and images only = no serving. full deploy = also serve the newest approved model."
+        type: choice
+        options: [auto, dry run, stack and images only, full deploy]
+        default: auto
+      tools_which:
+        description: "[scale-up, scale-to-zero] Which tools (starting MLflow also starts its database)"
+        type: choice
+        options: [all, mlflow, evidently, database]
+        default: all
+      tools_my_address:
+        description: "[scale-up] Your address as x.x.x.x/32 to open the MLflow and Evidently pages in your browser. Type everyone to open them to the whole internet (a short demo only: the tools have no login). Empty = keep them closed."
+        default: ""
+      teardown_confirm:
+        description: "[teardown] Empty = only list what would go. sepsis-dev (the stack name of this environment) = remove the stack, keep data, keys and images. sepsis-dev everything = remove all of it."
+        default: ""
+
+permissions:
+  contents: read
+  id-token: write   # OIDC token for AWS; no stored credentials
+
+# One AWS operation at a time per environment; a plain status call does not wait in the queue.
+concurrency:
+  group: aws-ops-${{ inputs.environment }}-${{ inputs.action == 'status' && github.run_id || 'lock' }}
+  cancel-in-progress: false
+
+env:
+  ENVIRONMENT: ${{ inputs.environment }}
+  CONFIRM_PROD: ${{ inputs.environment == 'prod' && 'yes' || '' }}
+  TAG: ${{ github.sha }}
+  REUSE_IMAGES: "yes"   # a commit that changed nothing in an image reuses the newest images (scripts/aws_image_tag.py)
+  BUDGET_EMAIL: ${{ vars.BUDGET_EMAIL }}
+  ALERT_EMAIL: ${{ vars.ALERT_EMAIL }}
+
+jobs:
+  # ---- Start of every run: what will happen (no AWS)
+  overview:
+    name: What this run will do
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Draw the stages
+        env:
+          ACTION: ${{ inputs.action }}
+          MODE: ${{ inputs.deploy_mode }}
+          CONFIRM: ${{ inputs.teardown_confirm }}
+        run: |
+          {
+            python scripts/render_stages.py env "$ACTION" --title "Environment · $ACTION · $ENVIRONMENT"
+            echo
+            case "$ACTION" in
+              deploy)
+                if [ "$MODE" = "dry run" ]; then echo "Mode **$MODE**: nothing is changed."; else echo "Mode **$MODE**."; fi ;;
+              teardown)
+                if [ -z "$CONFIRM" ]; then echo "Plan only: nothing is removed."; else echo "Confirmation typed: **$CONFIRM**."; fi ;;
+            esac
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # ---- deploy, in three jobs: plan, images and stack, serve and verify
+  deploy-plan:
+    name: "Deploy 1 · Plan"
+    if: inputs.action == 'deploy'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ${{ inputs.environment }}
+    outputs:
+      stack: ${{ steps.plan.outputs.stack }}
+      ready: ${{ steps.plan.outputs.ready }}
+      serve: ${{ steps.plan.outputs.serve }}
+      images: ${{ steps.plan.outputs.images }}
+      verify: ${{ steps.plan.outputs.verify }}
+      validate: ${{ steps.plan.outputs.validate }}
+      any: ${{ steps.plan.outputs.any }}
+      stages: ${{ steps.plan.outputs.stages }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0   # the plan compares this commit with the one each stage last ran for
+          persist-credentials: false
+
+      - uses: ./.github/actions/aws-environment
+        id: target
+        with:
+          environment: ${{ inputs.environment }}
+          region: ${{ inputs.region }}
+          default-region: ${{ vars.AWS_REGION }}
+          account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          requirements-file: requirements/training.txt
+
+      # The role's trust policy must match these claims exactly. Only the decoded claims are printed, never the token.
+      - name: Show the OIDC claims AWS will check
+        env:
+          ROLE: ${{ steps.target.outputs.role }}
+        run: |
+          echo "role: $ROLE"
+          curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | python3 -c '
+          import base64, json, sys
+          part = json.load(sys.stdin)["value"].split(".")[1]
+          claims = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+          keys = ("sub", "aud", "iss", "repository", "environment", "ref", "job_workflow_ref")
+          print(json.dumps({k: claims.get(k) for k in keys}, indent=2))' || true
+
+      # A deploy never starts a training run (workflow 3 does that), so the retrain option is fixed to "no".
+      - name: Plan the deploy from what changed
+        id: plan
+        timeout-minutes: 5
+        env:
+          MODE: ${{ inputs.deploy_mode == 'dry run' && 'auto' || inputs.deploy_mode }}
+          RETRAIN: "no"
+          DRY_RUN: ${{ inputs.deploy_mode == 'dry run' }}
+        run: bash scripts/aws_deploy.sh plan
+
+  deploy-stack:
+    name: "Deploy 2 · Images and stack"
+    needs: deploy-plan
+    if: needs.deploy-plan.outputs.stack == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0   # the image tag is chosen by comparing this commit with the ones that have images
+          persist-credentials: false
+
+      - uses: ./.github/actions/aws-environment
+        id: target
+        with:
+          environment: ${{ inputs.environment }}
+          region: ${{ inputs.region }}
+          default-region: ${{ vars.AWS_REGION }}
+          account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          requirements-file: requirements/training.txt
+
+      - name: Validate the templates and preview the stack (creates nothing)
+        timeout-minutes: 20
+        run: bash scripts/aws_deploy.sh validate
+
+      # A full deploy that was asked for must not be skipped quietly: it needs a published, approved model.
+      - name: Check that a model is ready to deploy (full deploy only)
+        if: inputs.deploy_mode == 'full deploy'
+        timeout-minutes: 5
+        run: bash scripts/aws_deploy.sh check-model
+
+      # With an existing stack the images are built first, so a template that changes a service's command never meets the old
+      # image. A first create runs stack, images, stack. See cmd_stack_and_images in the script.
+      - name: Images and stack
+        timeout-minutes: 45
+        env:
+          IMAGES_PARALLEL: "1"
+        run: bash scripts/aws_deploy.sh stack-and-images
+
+      # CloudFormation says the stack is done when the services were created; this says the tools actually work.
+      - name: Wait for the hosted tools to be running and healthy
+        timeout-minutes: 20
+        run: bash scripts/aws_deploy.sh ready
+
+      # When anything above failed: the stack's failed events, then each service's state, stopped tasks and log tail.
+      - name: Diagnose the failure
+        if: failure()
+        continue-on-error: true
+        timeout-minutes: 5
+        run: bash scripts/aws_deploy.sh diagnose 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+
+  deploy-serve:
+    name: "Deploy 3 · Serve and verify"
+    needs: [deploy-plan, deploy-stack]
+    # The stack job is skipped when nothing about the stack changed; this job still runs then (to serve a new model or verify).
+    if: always() && needs.deploy-plan.result == 'success' && needs.deploy-stack.result != 'failure' && needs.deploy-stack.result != 'cancelled' && needs.deploy-plan.outputs.any == 'true' && inputs.deploy_mode != 'dry run'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0   # the image tag is chosen by comparing this commit with the ones that have images
+          persist-credentials: false
+
+      - uses: ./.github/actions/aws-environment
+        id: target
+        with:
+          environment: ${{ inputs.environment }}
+          region: ${{ inputs.region }}
+          default-region: ${{ vars.AWS_REGION }}
+          account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          requirements-file: requirements/training.txt
+
+      - name: Images for this commit (when the stack did not change)
+        if: needs.deploy-plan.outputs.images == 'true' && needs.deploy-plan.outputs.stack != 'true'
+        timeout-minutes: 45
+        uses: ./.github/actions/build-images
+        with:
+          environment: ${{ inputs.environment }}
+
+      - name: Publish the promoted model and serve it, then smoke test
+        id: serve
+        if: needs.deploy-plan.outputs.serve == 'true'
+        timeout-minutes: 30
+        uses: ./.github/actions/serve-model
+
+      - name: Verify every deployed component
+        id: verify
+        if: always() && needs.deploy-plan.outputs.verify == 'true' && (needs.deploy-plan.outputs.serve != 'true' || steps.serve.outcome == 'success')
+        env:
+          FULL: ${{ needs.deploy-plan.outputs.serve == 'true' && '--expect-model' || '' }}
+        run: bash scripts/aws_deploy.sh verify ${FULL:+"$FULL"}
+
+      # Only when everything passed: remember the commit of the stages that ran, so the next plan compares with it.
+      - name: Remember what this deploy did
+        if: success()
+        timeout-minutes: 5
+        env:
+          STAGES: ${{ needs.deploy-plan.outputs.stages }}
+        run: bash scripts/aws_deploy.sh record-state
+
+      - name: Diagnose the failure
+        if: failure()
+        continue-on-error: true
+        timeout-minutes: 5
+        run: bash scripts/aws_deploy.sh diagnose 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # ---- scale-up / scale-to-zero (the tools that bill while on)
+  tools:
+    name: ${{ inputs.action == 'scale-up' && 'Switch the tools on' || 'Switch the tools off' }}
+    if: inputs.action == 'scale-up' || inputs.action == 'scale-to-zero'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0   # the image tag is chosen by comparing this commit with the ones that have images
+          persist-credentials: false
+
+      - uses: ./.github/actions/aws-environment
+        with:
+          environment: ${{ inputs.environment }}
+          region: ${{ inputs.region }}
+          default-region: ${{ vars.AWS_REGION }}
+          account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          requirements-file: requirements/ci.txt
+
+      # Inputs go through the environment, never into the script text. The power script also stops and starts the database
+      # and opens or closes the browser rule for your address.
+      - name: Switch the tools
+        env:
+          ACTION: ${{ inputs.action == 'scale-up' && 'start' || 'stop' }}
+          COMPONENT: ${{ inputs.tools_which }}
+          ADDRESS: ${{ inputs.tools_my_address }}
+        run: |
+          args=("$ACTION" --component "$COMPONENT")
+          if [ "$ACTION" = start ] && [ "$ADDRESS" = everyone ]; then args+=(--allow-cidr 0.0.0.0/0 --allow-anywhere)
+          elif [ "$ACTION" = start ] && [ -n "$ADDRESS" ]; then args+=(--allow-cidr "$ADDRESS"); fi
+          bash scripts/aws_deploy.sh power "${args[@]}"
+
+  # ---- status and verify
+  status:
+    name: What runs and what it costs
+    if: inputs.action == 'status'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0   # the image tag is chosen by comparing this commit with the ones that have images
+          persist-credentials: false
+
+      - uses: ./.github/actions/aws-environment
+        with:
+          environment: ${{ inputs.environment }}
+          region: ${{ inputs.region }}
+          default-region: ${{ vars.AWS_REGION }}
+          account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          requirements-file: requirements/ci.txt
+
+      - name: Show the tools, their addresses and what bills
+        shell: bash   # -o pipefail: a failure before the pipe must fail the step
+        run: bash scripts/aws_deploy.sh power status | tee -a "$GITHUB_STEP_SUMMARY"
+
+  verify:
+    name: Check every component
+    if: inputs.action == 'verify'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0   # the image tag is chosen by comparing this commit with the ones that have images
+          persist-credentials: false
+
+      - uses: ./.github/actions/aws-environment
+        with:
+          environment: ${{ inputs.environment }}
+          region: ${{ inputs.region }}
+          default-region: ${{ vars.AWS_REGION }}
+          account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          requirements-file: requirements/ci.txt
+
+      - name: Verify the deployment
+        run: bash scripts/aws_deploy.sh verify --tag "" --expect-model-if-served
+
+  # ---- drift: CloudFormation drift detection on the stack and its nested stacks (read-only)
+  drift:
+    name: Find resources changed by hand
+    if: inputs.action == 'drift-check'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0   # the image tag is chosen by comparing this commit with the ones that have images
+          persist-credentials: false
+
+      - uses: ./.github/actions/aws-environment
+        with:
+          environment: ${{ inputs.environment }}
+          region: ${{ inputs.region }}
+          default-region: ${{ vars.AWS_REGION }}
+          account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          requirements-file: requirements/ci.txt
+
+      - name: Check for drift
+        shell: bash   # -o pipefail: a failure before the pipe must fail the step
+        run: bash scripts/aws_deploy.sh drift | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # ---- teardown
+  teardown:
+    name: ${{ inputs.teardown_confirm == '' && 'Teardown (plan only)' || 'Teardown' }}
+    if: inputs.action == 'teardown'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: ${{ inputs.environment }}
+    steps:
+      # What is typed decides the scope: nothing = list only; the stack name = remove the stack; the stack name and the word
+      # everything = remove data, keys and images too. Anything else changes nothing.
+      - name: Check the confirmation
+        id: scope
+        env:
+          CONFIRM: ${{ inputs.teardown_confirm }}
+        run: |
+          case "$CONFIRM" in
+            "") scope="plan only" ;;
+            "sepsis-$ENVIRONMENT") scope="stack only" ;;
+            "sepsis-$ENVIRONMENT everything") scope="everything" ;;
+            *)
+              echo "'$CONFIRM' is not a confirmation for $ENVIRONMENT. Leave the box empty to list what would go, type sepsis-$ENVIRONMENT to remove the stack, or sepsis-$ENVIRONMENT everything to remove all of it. Nothing was changed." >&2
+              exit 1 ;;
+          esac
+          echo "scope=$scope" >> "$GITHUB_OUTPUT"
+          echo "Teardown scope: **$scope**" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0   # the image tag is chosen by comparing this commit with the ones that have images
+          persist-credentials: false
+
+      - uses: ./.github/actions/aws-environment
+        with:
+          environment: ${{ inputs.environment }}
+          region: ${{ inputs.region }}
+          default-region: ${{ vars.AWS_REGION }}
+          account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          requirements-file: requirements/ci.txt
+
+      - name: Plan, stack only, or everything
+        env:
+          SCOPE: ${{ steps.scope.outputs.scope }}
+        run: |
+          case "$SCOPE" in
+            "plan only") bash scripts/aws_deploy.sh destroy ;;
+            "stack only") bash scripts/aws_deploy.sh down ;;
+            everything) CONFIRM_DESTROY="sepsis-$ENVIRONMENT" bash scripts/aws_deploy.sh destroy ;;
+          esac
+
+  # ---- End of every run: what happened
+  summary:
+    name: What happened
+    needs: [overview, deploy-plan, deploy-stack, deploy-serve, tools, status, verify, drift, teardown]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Draw the result and say what to do next
+        env:
+          ACTION: ${{ inputs.action }}
+          DRY: ${{ inputs.deploy_mode == 'dry run' }}
+          PLAN: ${{ needs.deploy-plan.result }}
+          STACK: ${{ needs.deploy-stack.result }}
+          SERVE: ${{ needs.deploy-serve.result }}
+          TOOLS: ${{ needs.tools.result }}
+          STATUS: ${{ needs.status.result }}
+          VERIFY: ${{ needs.verify.result }}
+          DRIFT: ${{ needs.drift.result }}
+          TEARDOWN: ${{ needs.teardown.result }}
+          DID_SERVE: ${{ needs.deploy-plan.outputs.serve }}
+        run: |
+          {
+            python scripts/render_stages.py env "$ACTION" --table --title "Result · $ACTION · $ENVIRONMENT" \
+              --result "plan=$PLAN" --result "stack=$STACK" --result "serve=$SERVE" --result "tools=$TOOLS" \
+              --result "status=$STATUS" --result "verify=$VERIFY" --result "drift=$DRIFT" --result "teardown=$TEARDOWN"
+            echo
+            echo "### Next"
+            case "$ACTION" in
+              deploy)
+                if [ "$PLAN" != success ] || [ "$STACK" = failure ] || [ "$SERVE" = failure ]; then
+                  echo "- A stage failed. Open its job above (the **Diagnose the failure** step lists the stack events and why each ECS task stopped), fix the cause, and run this action again: it cancels any update left running."
+                elif [ "$DRY" = true ]; then
+                  echo "- That was a dry run. Run **deploy** again with the dry run unticked."
+                elif [ "$DID_SERVE" = true ]; then
+                  echo "- The model is served. Run workflow **4** (demo and monitor), then **scale-to-zero** here when you are done."
+                else
+                  echo "- The environment is up. No model is served yet: run workflow **3** with step **train**, then **release**."
+                fi ;;
+              scale-up) echo "- The tools are on and bill about \$0.10 an hour. Run **status** for their web addresses. Run **scale-to-zero** when you are done." ;;
+              scale-to-zero) echo "- The tools are off. Nothing bills except storage. Run **scale-up** to use them again." ;;
+              status) echo "- Read the job's summary above for what runs and the addresses." ;;
+              verify) echo "- Every component is listed in the job log. A red Lambda line before the first model is served is expected." ;;
+              drift-check) echo "- A red run lists the resource and the properties that differ: change it back, or put the change in the template." ;;
+              teardown) echo "- Teardown only removes what you typed in the confirm box allows. Run it again with the stack name, or the stack name and everything, to remove more." ;;
+            esac
+          } >> "$GITHUB_STEP_SUMMARY"

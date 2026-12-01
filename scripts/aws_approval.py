@@ -16,7 +16,11 @@ step itself, before the one-time test evaluation, so approving a version that wa
 
 import argparse
 import json
+import os
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from aws_pipeline_status import current_step, latest  # noqa: E402  (one place knows how to read a run's step)
 
 
 def waiting_executions(stepfunctions, state_machine: str) -> list[dict]:
@@ -41,14 +45,27 @@ def waiting_executions(stepfunctions, state_machine: str) -> list[dict]:
     return found
 
 
-def choose(executions: list[dict], name: str | None) -> dict:
+def nothing_waiting(stepfunctions, state_machine: str) -> str:
+    """The error text when no run waits for approval, with what the latest run is doing instead."""
+    message = "no pipeline execution is waiting for approval"
+    run = latest(stepfunctions, state_machine)
+    if not run:
+        return message + "; no run exists yet: start one with workflow 3, step train"
+    if run["status"] == "RUNNING":
+        step = current_step(stepfunctions, run["executionArn"])
+        return (f"{message}; the latest run {run['name']} is RUNNING in step {step}. Approval is asked only at WaitForApproval, "
+                "after an email arrives: check with workflow 3, step status and try again then")
+    return f"{message}; the latest run {run['name']} is {run['status']}"
+
+
+def choose(executions: list[dict], name: str | None, none_waiting: str = "no pipeline execution is waiting for approval") -> dict:
     if name:
         matching = [e for e in executions if e["name"] == name]
         if not matching:
             raise ValueError(f"no execution named {name!r} is waiting for approval; waiting: {[e['name'] for e in executions] or 'none'}")
         return matching[0]
     if not executions:
-        raise ValueError("no pipeline execution is waiting for approval")
+        raise ValueError(none_waiting)
     if len(executions) > 1:
         raise ValueError(f"several executions are waiting ({[e['name'] for e in executions]}); name one")
     return executions[0]
@@ -59,7 +76,8 @@ def decide(stepfunctions, state_machine: str, decision: str, by: str, name: str 
         raise ValueError("decision must be approve or reject")
     if not by.strip():
         raise ValueError("the name of the person deciding is required")
-    target = choose(waiting_executions(stepfunctions, state_machine), name)
+    waiting = waiting_executions(stepfunctions, state_machine)
+    target = choose(waiting, name, nothing_waiting(stepfunctions, state_machine) if not waiting and not name else "")
     if decision == "approve":
         stepfunctions.send_task_success(taskToken=target["token"], output=json.dumps({"approved": True, "by": by.strip()}))
     else:

@@ -1,0 +1,47 @@
+name: Set up AWS environment
+description: Assume the configured AWS role and install the workflow's locked Python tools
+inputs:
+  environment:
+    description: GitHub deployment environment
+    required: true
+  region:
+    description: Selected region or environment default
+    required: true
+  default-region:
+    description: AWS_REGION configured on the GitHub environment
+    required: false
+    default: ""
+  account-id:
+    description: AWS_ACCOUNT_ID configured on the GitHub environment
+    required: false
+    default: ""
+  role-arn:
+    description: AWS_DEPLOY_ROLE_ARN configured on the GitHub environment
+    required: false
+    default: ""
+  requirements-file:
+    description: Hash-locked requirements file to install
+    required: true
+outputs:
+  region:
+    description: Resolved AWS region
+    value: ${{ steps.target.outputs.region }}
+  role:
+    description: Resolved role ARN
+    value: ${{ steps.target.outputs.role }}
+runs:
+  using: composite
+  steps:
+    - name: Configure AWS credentials
+      id: target
+      uses: ./.github/actions/aws-target
+      with:
+        environment: ${{ inputs.environment }}
+        region: ${{ inputs.region }}
+        default-region: ${{ inputs.default-region }}
+        account-id: ${{ inputs.account-id }}
+        role-arn: ${{ inputs.role-arn }}
+    - name: Install Python tools
+      uses: ./.github/actions/python-tools
+      with:
+        requirements-file: ${{ inputs.requirements-file }}

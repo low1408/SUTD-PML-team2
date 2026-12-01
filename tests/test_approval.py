@@ -15,15 +15,20 @@ import aws_run_task as run_task  # noqa: E402
 
 
 class FakeStepFunctions:
-    def __init__(self, waiting=("run-1",)):
+    def __init__(self, waiting=("run-1",), latest=None):
+        self.latest = latest        # the newest execution, when nothing waits: {"name", "executionArn", "status"}
         self.waiting = list(waiting)
         self.sent = []
 
-    def list_executions(self, stateMachineArn, statusFilter):
+    def list_executions(self, stateMachineArn, statusFilter=None, maxResults=None):
+        if statusFilter is None:      # the newest run, whatever it is doing
+            return {"executions": [self.latest]} if self.latest else {"executions": []}
         return {"executions": [{"name": n, "executionArn": f"arn:exec:{n}"} for n in self.waiting + ["run-busy"]]}
 
     def get_execution_history(self, executionArn, reverseOrder, maxResults):
         name = executionArn.rsplit(":", 1)[-1]
+        if name == "run-tuning":     # entered the Tune step, nothing waiting
+            return {"events": [{"type": "TaskStateEntered", "stateEnteredEventDetails": {"name": "Tune"}}]}
         if name == "run-busy":      # still training: nothing is waiting
             return {"events": [{"type": "TaskStateEntered"}]}
         params = {"TopicArn": "t", "MessageAttributes": {"token": {"DataType": "String", "StringValue": f"token-{name}"}}}
@@ -59,6 +64,16 @@ class ApprovalTests(unittest.TestCase):
             approval.decide(sfn, "arn:sm", "approve", "alice", name="nope")
         approval.decide(sfn, "arn:sm", "approve", "alice", name="run-2")
         self.assertEqual(sfn.sent[0][1], "token-run-2")
+
+    def test_nothing_waiting_says_what_the_latest_run_is_doing(self):
+        running = {"name": "run-tuning", "executionArn": "arn:exec:run-tuning", "status": "RUNNING"}
+        with self.assertRaisesRegex(ValueError, r"latest run run-tuning is RUNNING in step Tune.*WaitForApproval"):
+            approval.decide(FakeStepFunctions(waiting=(), latest=running), "arn:sm", "approve", "alice")
+        done = {"name": "run-old", "executionArn": "arn:exec:run-old", "status": "SUCCEEDED"}
+        with self.assertRaisesRegex(ValueError, "latest run run-old is SUCCEEDED"):
+            approval.decide(FakeStepFunctions(waiting=(), latest=done), "arn:sm", "approve", "alice")
+        with self.assertRaisesRegex(ValueError, "no run exists yet"):
+            approval.decide(FakeStepFunctions(waiting=()), "arn:sm", "approve", "alice")
 
     def test_nothing_waiting_or_no_name_or_a_bad_decision_is_refused_and_nothing_is_sent(self):
         sfn = FakeStepFunctions(waiting=())
@@ -142,7 +157,7 @@ class RunTaskTests(unittest.TestCase):
         register = next(kw for kind, kw in ecs.calls if kind == "register")
         self.assertEqual(register["taskRoleArn"], "arn:approver")            # not the training task role
         self.assertEqual(register["containerDefinitions"][0]["image"], "1.dkr.ecr.r.amazonaws.com/train:training-abc")
-        self.assertEqual(register["containerDefinitions"][0]["entryPoint"], ["python", "-m", "sepsis_warning.ecs_job"])
+        self.assertEqual(register["containerDefinitions"][0]["entryPoint"], ["python", "-m", "sepsis_warning.adapters.aws.ecs_job"])
         run = next(kw for kind, kw in ecs.calls if kind == "run")
         self.assertEqual(run["networkConfiguration"]["awsvpcConfiguration"]["subnets"], ["subnet-a", "subnet-b"])
         env = {e["name"]: e["value"] for e in run["overrides"]["containerOverrides"][0]["environment"]}
@@ -173,23 +188,25 @@ class WorkflowTests(unittest.TestCase):
     def load(self, name):
         return yaml.safe_load((ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8"))
 
-    def test_promote_and_approve_are_manual_use_environment_reviewers_and_keep_inputs_out_of_scripts(self):
-        for name, job in (("promote.yml", "promote"), ("approve.yml", "approve")):
-            workflow = self.load(name)
-            self.assertEqual(set(workflow[True]), {"workflow_dispatch"}, name)
-            self.assertEqual(workflow["jobs"][job]["environment"], "${{ inputs.environment }}", name)
-            self.assertEqual(workflow["permissions"]["id-token"], "write", name)
-            for step in workflow["jobs"][job]["steps"]:
-                self.assertNotIn("${{ inputs.", step.get("run", ""), f"{name}: {step.get('name')}")
-                self.assertNotIn("${{ github.actor", step.get("run", ""), f"{name}: {step.get('name')}")
+    def test_the_release_steps_are_manual_use_environment_reviewers_and_keep_inputs_out_of_scripts(self):
+        workflow = self.load("3-train-and-release.yml")
+        self.assertEqual(set(workflow[True]), {"workflow_dispatch"})
+        self.assertIn("release", workflow[True]["workflow_dispatch"]["inputs"]["step"]["options"])
+        self.assertIn("reject", workflow[True]["workflow_dispatch"]["inputs"]["step"]["options"])
+        self.assertEqual(workflow["permissions"]["id-token"], "write")
+        for job_id in ("promote", "approve", "publish", "reject"):
+            job = workflow["jobs"][job_id]
+            self.assertEqual(job["environment"], "${{ inputs.environment }}", job_id)   # staging and prod wait for their reviewers
+            for step in job["steps"]:
+                self.assertNotIn("${{ inputs.", step.get("run", ""), step.get("name"))
+                self.assertNotIn("${{ github.actor", step.get("run", ""), step.get("name"))
 
     def test_the_names_on_the_record_come_from_github_not_from_typed_text(self):
-        promote = (ROOT / ".github" / "workflows" / "promote.yml").read_text(encoding="utf-8")
-        approve = (ROOT / ".github" / "workflows" / "approve.yml").read_text(encoding="utf-8")
-        self.assertIn("REVIEWED_BY: ${{ github.actor }}", promote)
-        self.assertIn("DECIDED_BY: ${{ github.actor }}", approve)
-        self.assertNotIn("reviewed_by:", promote)       # there is no input to type a different name into
-        self.assertNotIn("decided_by:", approve)
+        release = (ROOT / ".github" / "workflows" / "3-train-and-release.yml").read_text(encoding="utf-8")
+        self.assertIn("REVIEWED_BY: ${{ github.actor }}", release)
+        self.assertIn("DECIDED_BY: ${{ github.actor }}", release)
+        self.assertNotIn("reviewed_by:", release)       # there is no input to type a different name into
+        self.assertNotIn("decided_by:", release)
 
     def test_the_deploy_script_has_the_two_commands(self):
         text = (ROOT / "scripts" / "aws_deploy.sh").read_text(encoding="utf-8")

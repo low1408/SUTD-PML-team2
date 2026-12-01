@@ -1,0 +1,89 @@
+{
+  "models": {
+    "logistic_regression": {
+      "params": {
+        "C": 0.01,
+        "class_weight": "balanced",
+        "max_iter": 1000,
+        "solver": "liblinear"
+      },
+      "trial": 5,
+      "cv_ap_mean": 0.08551537551120969,
+      "cv_ap_std": 0.007209218182733329,
+      "reference_params": {
+        "C": 0.3,
+        "class_weight": "balanced",
+        "max_iter": 1000,
+        "solver": "liblinear"
+      },
+      "reference_cv_ap_mean": 0.08514272910526195,
+      "ap_gain_over_reference": 0.000372646405947738,
+      "configurations_tried": 6,
+      "winner_is_reference": false
+    },
+    "random_forest": {
+      "params": {
+        "class_weight": "balanced",
+        "max_depth": 8,
+        "max_features": 0.3,
+        "min_samples_leaf": 10,
+        "n_estimators": 100,
+        "n_jobs": 2
+      },
+      "trial": 2,
+      "cv_ap_mean": 0.09025255221801866,
+      "cv_ap_std": 0.010073982951035189,
+      "reference_params": {
+        "class_weight": "balanced",
+        "max_depth": 8,
+        "min_samples_leaf": 20,
+        "n_estimators": 80,
+        "n_jobs": 2
+      },
+      "reference_cv_ap_mean": 0.08941446842701677,
+      "ap_gain_over_reference": 0.0008380837910018923,
+      "configurations_tried": 7,
+      "winner_is_reference": false
+    },
+    "hist_gradient_boosting": {
+      "params": {
+        "class_weight": "balanced",
+        "early_stopping": false,
+        "l2_regularization": 2.0,
+        "learning_rate": 0.03,
+        "max_iter": 300,
+        "max_leaf_nodes": 7,
+        "min_samples_leaf": 50
+      },
+      "trial": 1,
+      "cv_ap_mean": 0.10692372767376075,
+      "cv_ap_std": 0.01989227640237598,
+      "reference_params": {
+        "class_weight": "balanced",
+        "early_stopping": false,
+        "l2_regularization": 2.0,
+        "learning_rate": 0.06,
+        "max_iter": 100,
+        "max_leaf_nodes": 15
+      },
+      "reference_cv_ap_mean": 0.10551051307074688,
+      "ap_gain_over_reference": 0.001413214603013871,
+      "configurations_tried": 7,
+      "winner_is_reference": false
+    }
+  },
+  "selection_metric": "cv_ap_mean",
+  "folds": 3,
+  "trials_per_model": 6,
+  "seed": 42,
+  "stays_used": 11183,
+  "hours_used": 435449,
+  "window_hours": 6,
+  "septic_stays": 984,
+  "note": "Cross-validation on the training split only; calibration, validation and test splits were not read. The best cross-validation score is optimistic because it is the best of several configurations; the validation and test results are the unbiased ones.",
+  "source_parquet_sha256": "85f044951122bff3a18adaa1a5b8e86b620a752e14e6553b4c241b10706bba85",
+  "splits_csv_sha256": "c71b3b34f59a0bf0f5de724d94de211c65f0fee83d0f72a712fa6b77f358c800",
+  "models_config_sha256": "c318eaa170ad098eda866ea07750f329372450fc382874e9cb4663486ad1a35c",
+  "space_sha256": "4d33f101753a119c3986e4d86e2407b521fc2058bd8186869506d0e0763065c3",
+  "data": "physionet"
+}

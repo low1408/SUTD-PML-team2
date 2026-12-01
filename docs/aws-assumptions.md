@@ -1,5 +1,8 @@
 # AWS assumptions and where each was checked
 
+> Verification snapshot from 2026-11-26. Recheck account-specific settings
+> and the current templates before deployment.
+
 Everything in the ECS, RDS and Step Functions work that depends on how AWS behaves was checked against AWS's own documentation
 (read on 2026-11-26 through the sandbox proxy) or against AWS's API models. Two kinds of check are automated in
 `tests/test_aws_api_shapes.py`: every parameter name in the state machines and every call the scripts make must exist in the
@@ -64,7 +67,7 @@ the real response shape. The IAM actions in the templates were looked up in the 
 - MLflow crashed at start with `No module named 'psycopg'`: with SQLAlchemy 2.1 a plain `postgresql://` URL means psycopg 3, the image installs psycopg2. The URL now names `postgresql+psycopg2`.
 - The MLflow UI's run lists stayed empty (`Request error`): MLflow 3.17 answers 403 to any browser origin that is not localhost on its POST search calls. `--allowed-hosts` only covers the Host header. The server now passes `--cors-allowed-origins` (default `*`, narrow it with `MLFLOW_CORS_ALLOWED_ORIGINS`). Scripts send no origin, so they were never blocked.
 - The open-data PhysioNet bucket refused a signed listing from the deploy role but answers anonymous requests: the copy reads anonymously and writes with the role.
-- The GitHub job's AWS login lasts one hour, shorter than a training run: the pipeline workflow starts the run and ends.
+- The GitHub job's AWS login lasts one hour, shorter than a training run: workflow 3 (`train`) starts the run and ends.
 
 ## Confirmed by running it
 

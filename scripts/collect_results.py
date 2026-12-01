@@ -92,7 +92,7 @@ def scrub(text: str, bucket: str) -> str:
     """Placeholders for the artifact bucket name and any 12-digit AWS account id."""
     if bucket:
         text = text.replace(bucket, "<artifact-bucket>")
-    return re.sub(r"(?<!\d)\d{12}(?!\d)", "<aws-account>", text)
+    return re.sub(r"(?<![\d.])\d{12}(?!\d)", "<aws-account>", text)
 
 
 def latest_execution(stepfunctions, machine_arn: str) -> dict:

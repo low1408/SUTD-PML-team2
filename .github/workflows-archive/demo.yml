@@ -1,0 +1,120 @@
+# The predict demo: replays real PhysioNet stays hour by hour through the deployed scoring endpoint (the Lambda function
+# URL, IAM-signed like a hospital system would call it) and keeps the ward replay page in the private artifact bucket.
+# Held-out splits (hospital B, internal test) only run for a model with a recorded frozen evaluation, i.e. after the
+# approval step of the pipeline. Run the deploy workflow with "full deploy" first so the endpoint exists.
+# The page holds patient-level trajectories: it goes to S3 only, never to the repository or a workflow artifact.
+name: 4 Ops · demo
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment
+        type: choice
+        options: [dev, staging, prod]
+        default: dev
+      region:
+        description: AWS region of the deployment
+        type: choice
+        options: [environment default, ap-southeast-1, ap-southeast-2]
+        default: environment default
+      split:
+        description: validation is safe before the freeze; internal_test and external_test (hospital B) need the frozen evaluation
+        type: choice
+        options: [validation, internal_test, external_test]
+        default: validation
+      mode:
+        description: ward = the replay page (at most 24 beds, the same mix each time). traffic = many stays through the live API, no page, to fill the prediction log for monitor
+        type: choice
+        options: [ward, traffic]
+        default: ward
+      beds:
+        description: ward only. Stays on the ward (1 to 24)
+        default: "12"
+      stays:
+        description: traffic only. How many different stays to send (monitor needs at least 200 requests, one per stay)
+        default: "300"
+      seed:
+        description: Which random stays. A different number picks different ones
+        default: "42"
+  # Called by the release workflows (the same inputs and defaults as the manual start; see the descriptions above).
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: false
+        default: dev
+      region:
+        type: string
+        required: false
+        default: environment default
+      split:
+        type: string
+        required: false
+        default: validation
+      mode:
+        type: string
+        required: false
+        default: ward
+      beds:
+        type: string
+        required: false
+        default: "12"
+      stays:
+        type: string
+        required: false
+        default: "300"
+      seed:
+        type: string
+        required: false
+        default: "42"
+
+permissions:
+  contents: read
+  id-token: write   # OIDC token for AWS; no stored credentials
+
+concurrency:
+  group: aws-ops-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: ${{ inputs.environment }}
+    env:
+      ENVIRONMENT: ${{ inputs.environment }}
+      CONFIRM_PROD: ${{ inputs.environment == 'prod' && 'yes' || '' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Validate demo numbers
+        env:
+          BEDS: ${{ inputs.beds }}
+          STAYS: ${{ inputs.stays }}
+          SEED: ${{ inputs.seed }}
+        run: |
+          for value in "$BEDS" "$STAYS" "$SEED"; do
+            case "$value" in ''|*[!0-9]*) echo "beds, stays and seed must be whole numbers" >&2; exit 1 ;; esac
+          done
+
+      - uses: ./.github/actions/aws-environment
+        id: target
+        with:
+          environment: ${{ inputs.environment }}
+          region: ${{ inputs.region }}
+          default-region: ${{ vars.AWS_REGION }}
+          account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          requirements-file: requirements/ci.txt
+
+      - name: Replay stays through the live endpoint
+        env:
+          SPLIT: ${{ inputs.split }}
+          MODE: ${{ inputs.mode }}
+          BEDS: ${{ inputs.beds }}
+          STAYS: ${{ inputs.stays }}
+          SEED: ${{ inputs.seed }}
+        run: bash scripts/aws_deploy.sh demo

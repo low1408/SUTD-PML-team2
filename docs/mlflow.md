@@ -34,6 +34,22 @@ does not score the test splits at all, so selection runs can only hold
 validation numbers. The run also logs `manifest.json` (versions, hashes and
 validation metrics of the selected bundle).
 
+## What else a run records (lineage and observability)
+
+| Where | What was added |
+|---|---|
+| Datasets column, every `tune`, `train` and `evaluate` run | The split, its stay and hour counts, the data mode and the hashes of the source Parquet and `splits.csv`. The dataset behind each entry is a one-row summary table, never patient rows. `tune` lists `train`; `train` lists `train`, `calibration` and `validation`; `evaluate` lists `internal_test+external_test`. |
+| Selection run, Charts tab | Step metrics `validation_sweep.utility`, `validation_sweep.early_detection_recall` and `validation_sweep.false_alert_events_per_nonseptic_patient_day`, one point per threshold (step = threshold x 100), so the operating-point trade-off is a curve. The same numbers are in the artifact `validation_threshold_sweep.csv`. |
+| Selection run, artifacts | `feature_importance.csv` (grouped permutation importance, measurement groups only). |
+| Evaluation run (`sepsis-warning-evaluation`) | Hourly precision, recall, F1, specificity and accuracy under `internal_test.*` and `external_test.*`, beside utility, AUROC, AP, Brier and the alert metrics. Artifact `evaluation_metrics.json` (aggregates only). Tags: `model_version`, `model_uri`, `bundle_sha256`, `selection_run_id`, and `pipeline_run` when the model came from the cloud pipeline. |
+| Experiments | Each project experiment has a description saying which split it may hold. A description a person wrote is never replaced. |
+| Registered model `sepsis-warning` | A description and scope tags (`scope`, `model_family`, `feature_count`, `feature_causality`, `target`), set only when blank. Each version has a signature (input and output schema) and a made-up input example: two hours with every measurement missing. |
+| `model-report --mlflow-uri` | Attaches the aggregate tables and figures (`metrics_table`, `subgroup_table`, `feature_importance.md`, `fig_pr_curves.png`, `fig_calibration.png`, `fig_feature_importance.png`) to the selection run, and `test_metrics_table` to the evaluation run when `--evaluation` is given. Both folders must have been logged with `--mlflow-uri` first. `fig_failure_examples.png` shows individual stays and is never attached. |
+| `sepsis-warning-monitoring` | The Evidently report job logs the aggregate drift numbers (rows, drifted share, score drift, alert-rate ratio, bundle hash) when `--mlflow-uri` or `MLFLOW_TRACKING_URI` is set. |
+
+The signature is enforced by MLflow's own `pyfunc` loader: send `ICULOS` as whole hours (an integer column) and the
+measurements as `float64` columns (`frame[columns].astype(float)`). The scoring API does not use the pyfunc loader.
+
 ## Registry
 
 ```bash
@@ -82,28 +98,23 @@ scores = model.predict(hourly_rows)   # columns: stay_id, ICULOS and the model i
 
 - A bundle is a Joblib file, which can run code when loaded. It is loaded only
   after its SHA-256 matches the `bundle_sha256` recorded at registration.
-- Accepted stores are local SQLite or files, a localhost server, and the
-  team's own SageMaker AI MLflow App (below). Any other hosted server needs
-  team approval first.
+- Local runs use SQLite. The current AWS setup uses an ECS-hosted MLflow
+  service with PostgreSQL; do not expose a tracking server or database publicly.
 - The scoring images do not include MLflow. In AWS, `publish` copies the
   registered bundle to S3 and the service loads it with its pinned hash.
 
-## On AWS: the serverless SageMaker MLflow App
+## On AWS: ECS-backed MLflow
 
-`infra/cloudformation/mlops.yaml` creates a SageMaker AI **MLflow App**:
-serverless MLflow with no hourly server and no additional charge beyond S3
-storage. Its ARN is the tracking URI, so the commands above work unchanged:
+The current deployment runs MLflow on ECS backed by PostgreSQL. The
+workflow 2 (`scale-up` and `scale-to-zero`) starts and stops the MLflow service and database; this
+avoids paying for them while idle. See the [ECS runbook](ecs-runbook.md) for
+the current components and the [workflow reference](WORKFLOWS.md) for the
+controls. AWS workflows configure the tracking URI; use the local SQLite
+examples above only for local experiments.
 
-```bash
-pip install -e ".[tracking,sagemaker]"     # sagemaker-mlflow signs requests with your AWS credentials
-ARN=$(aws cloudformation describe-stacks --stack-name sepsis-research \
-      --query "Stacks[0].Outputs[?OutputKey=='MlflowAppArn'].OutputValue" --output text)
-python -m sepsis_warning promote --version 3 --reviewed-by "Kaiyuan" --mlflow-uri "$ARN"
-python -m sepsis_warning publish --mlflow-uri "$ARN" --bucket <ArtifactBucketName>
-aws sagemaker create-presigned-mlflow-app-url --arn "$ARN"   # link to the MLflow UI
-```
+## Optional legacy backend
 
-SageMaker training jobs (`scripts/sagemaker_train.py`) log the selection run
-and register `@candidate` there directly. The same rules apply: validation
-metrics only, no patient-level files, and `@production` moves only through a
-named review. See [aws-serverless.md](aws-serverless.md).
+The repository retains an optional SageMaker MLflow integration. It is not
+the default deployment. See the [legacy SageMaker design](aws-serverless.md)
+and [`adapters/aws/sagemaker_train.py`](../src/sepsis_warning/adapters/aws/sagemaker_train.py)
+before enabling that backend.

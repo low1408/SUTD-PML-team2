@@ -1,0 +1,102 @@
+# Evidently monitoring on demand (no schedule):
+#   reference  builds the reference of the served model from hospital A validation (once per model; needs MLflow on)
+#   report     compares the last DAYS days of the scoring service's prediction log with that reference, writes the
+#              report to S3 (reports/monitoring/), updates the Evidently UI's workspace and publishes the CloudWatch
+#              metrics behind the drift alarm
+# A drift result is a prompt to investigate, not proof that performance dropped. Nothing here retrains the model.
+name: 4 Ops · monitor
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment
+        type: choice
+        options: [dev, staging, prod]
+        default: dev
+      region:
+        description: AWS region of the deployment
+        type: choice
+        options: [environment default, ap-southeast-1, ap-southeast-2]
+        default: environment default
+      action:
+        description: reference once per model, then report whenever you want to look
+        type: choice
+        options: [report, reference]
+        default: report
+      days:
+        description: Report only. Days of prediction log to compare
+        default: "1"
+  # Called by the release workflows (the same inputs and defaults as the manual start; see the descriptions above).
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: false
+        default: dev
+      region:
+        type: string
+        required: false
+        default: environment default
+      action:
+        type: string
+        required: false
+        default: report
+      days:
+        type: string
+        required: false
+        default: "1"
+
+permissions:
+  contents: read
+  id-token: write   # OIDC token for AWS; no stored credentials
+
+concurrency:
+  group: aws-ops-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: ${{ inputs.environment }}
+    env:
+      ENVIRONMENT: ${{ inputs.environment }}
+      CONFIRM_PROD: ${{ inputs.environment == 'prod' && 'yes' || '' }}
+      TAG: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Validate report window
+        env:
+          DAYS: ${{ inputs.days }}
+        run: |
+          case "$DAYS" in ''|*[!0-9]*) echo "days must be a whole number" >&2; exit 1 ;; esac
+
+      - uses: ./.github/actions/aws-environment
+        id: target
+        with:
+          environment: ${{ inputs.environment }}
+          region: ${{ inputs.region }}
+          default-region: ${{ vars.AWS_REGION }}
+          account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          requirements-file: requirements/ci.txt
+
+      - name: Build the images for this commit (skipped when they already exist)
+        uses: ./.github/actions/build-images
+        with:
+          environment: ${{ inputs.environment }}
+
+      - name: Run it as a task in the VPC
+        env:
+          ACTION: ${{ inputs.action }}
+          DAYS: ${{ inputs.days }}
+        run: |
+          case "$ACTION" in
+            reference) bash scripts/aws_deploy.sh monitor-reference ;;
+            report) bash scripts/aws_deploy.sh monitor-report ;;
+            *) echo "unknown action" >&2; exit 1 ;;
+          esac

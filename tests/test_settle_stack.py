@@ -105,17 +105,23 @@ class WiringTests(unittest.TestCase):
 
     def test_the_workflow_checks_the_model_first_and_the_services_after_the_stack(self):
         import yaml
-        steps = [step.get("name", "") for step in yaml.safe_load(
-            (ROOT / ".github" / "workflows" / "deploy.yml").read_text(encoding="utf-8"))["jobs"]["deploy"]["steps"]]
-        order = [next(i for i, n in enumerate(steps) if n.startswith(prefix)) for prefix in (
-            "Validate", "Check that a model", "Stack and images", "Wait for the hosted tools", "Publish", "Verify", "Diagnose")]
+        jobs = yaml.safe_load((ROOT / ".github" / "workflows" / "2-env-lifecycle.yml").read_text(encoding="utf-8"))["jobs"]
+        stack = [step.get("name", "") for step in jobs["deploy-stack"]["steps"]]
+        order = [next(i for i, n in enumerate(stack) if n.startswith(prefix)) for prefix in (
+            "Validate", "Check that a model", "Images and stack", "Wait for the hosted tools", "Diagnose")]
         self.assertEqual(order, sorted(order))
+        serve = [step.get("name", "") for step in jobs["deploy-serve"]["steps"]]
+        order = [next(i for i, n in enumerate(serve) if n.startswith(prefix)) for prefix in ("Publish", "Verify", "Remember", "Diagnose")]
+        self.assertEqual(order, sorted(order))
+        self.assertEqual(jobs["deploy-stack"]["needs"], "deploy-plan")                 # the model check and the stack come after the plan
 
     def test_every_deploy_step_has_a_timeout(self):
         import yaml
-        for step in yaml.safe_load((ROOT / ".github" / "workflows" / "deploy.yml").read_text(encoding="utf-8"))["jobs"]["deploy"]["steps"]:
-            if step.get("name", "").startswith(("Validate", "Check that a model", "Stack and images", "Wait for the hosted", "Publish", "Diagnose")):
-                self.assertIn("timeout-minutes", step, step["name"])
+        jobs = yaml.safe_load((ROOT / ".github" / "workflows" / "2-env-lifecycle.yml").read_text(encoding="utf-8"))["jobs"]
+        for job in ("deploy-stack", "deploy-serve"):
+            for step in jobs[job]["steps"]:
+                if step.get("name", "").startswith(("Validate", "Check that a model", "Images and stack", "Wait for the hosted", "Publish", "Diagnose")):
+                    self.assertIn("timeout-minutes", step, step["name"])
 
 
 class CheckModelTests(unittest.TestCase):
