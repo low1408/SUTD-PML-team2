@@ -84,39 +84,15 @@ scikit-learn random forest. The test splits were not scored.
 - **Open question:** tune NumPy gradient boosting the same way and compare again
   before deciding anything.
 
-To repeat it, save the config below as `artifacts/models_numpy_only.toml`, then
-run `prepare`, `split` and:
+Full aggregate results (metrics with precision, recall and F1, PR and calibration
+curves, a bias audit by sex and age, feature importance, and the run config) are in
+[`reports/numpy_local_run/`](reports/numpy_local_run/README.md). To repeat it, run
+`prepare`, `split` and:
 
 ```bash
 python -m sepsis_warning train --data data/physionet/combined.parquet --output artifacts/train_numpy \
-  --mlflow-uri sqlite:///artifacts/mlflow.db --models-config artifacts/models_numpy_only.toml
+  --mlflow-uri sqlite:///artifacts/mlflow.db --models-config reports/numpy_local_run/run/models_numpy_only.toml
 ```
-
-<details>
-<summary>artifacts/models_numpy_only.toml</summary>
-
-```toml
-[constant_prior]
-kind = "sklearn.constant_prior"
-complexity = 0
-
-[numpy_logistic_regression]
-kind = "numpy.logistic_regression"
-complexity = 1
-params = { C = 0.3, class_weight = "balanced" }
-
-[numpy_random_forest]
-kind = "numpy.random_forest"
-complexity = 2
-params = { n_estimators = 80, max_depth = 8, min_samples_leaf = 20 }
-
-[numpy_gradient_boosting]
-kind = "numpy.gradient_boosting"
-complexity = 3
-params = { learning_rate = 0.06, max_iter = 100, max_leaf_nodes = 15, l2_regularization = 2.0 }
-```
-
-</details>
 
 The run takes about 27 minutes on one CPU. Each NumPy model runs single-threaded
 and the models fit one after another.

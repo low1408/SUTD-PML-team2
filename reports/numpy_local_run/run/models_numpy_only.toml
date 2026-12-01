@@ -1,0 +1,21 @@
+# NumPy-only run: Kaiyuan's hand-written models (PR #68) plus the constant baseline.
+# Same settings as src/sepsis_warning/models/models.toml; scikit-learn models left out.
+
+[constant_prior]
+kind = "sklearn.constant_prior"
+complexity = 0
+
+[numpy_logistic_regression]
+kind = "numpy.logistic_regression"
+complexity = 1
+params = { C = 0.3, class_weight = "balanced" }
+
+[numpy_random_forest]
+kind = "numpy.random_forest"
+complexity = 2
+params = { n_estimators = 80, max_depth = 8, min_samples_leaf = 20 }
+
+[numpy_gradient_boosting]
+kind = "numpy.gradient_boosting"
+complexity = 3
+params = { learning_rate = 0.06, max_iter = 100, max_leaf_nodes = 15, l2_regularization = 2.0 }
