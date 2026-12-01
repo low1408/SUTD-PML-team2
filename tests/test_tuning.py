@@ -133,6 +133,19 @@ class SearchTests(unittest.TestCase):
                                         only=["logistic_regression"], progress=lambda _: None)
         self.assertEqual(small["stays_used"], 40)
 
+    def test_the_numpy_boosting_is_tuned_only_when_the_run_also_trains_it(self):
+        space, _ = tuning.load_space()
+        self.assertIn("numpy_gradient_boosting", space)
+        names = lambda **kw: sorted(set(tuning.run_search(  # noqa: E731
+            self.cohorts["train"], folds=2, trials=0, seed=1, max_stays=60, progress=lambda _: None, **kw)[0]["model"]))
+        self.assertNotIn("numpy_gradient_boosting", names(only=["logistic_regression", "numpy_gradient_boosting"]))
+        self.assertEqual(names(only=["numpy_gradient_boosting"], include_numpy=True), ["numpy_gradient_boosting"])
+        self.assertEqual(names(numpy_only=True), ["numpy_gradient_boosting"])
+        # Every parameter in the space is one the NumPy model accepts.
+        from sepsis_warning.models.factory import BUILDERS
+
+        BUILDERS["numpy.gradient_boosting"](0, {key: values[0] for key, values in space["numpy_gradient_boosting"].items()})
+
     def test_bad_requests_are_refused(self):
         with self.assertRaises(ValueError):
             tuning.run_search(self.cohorts["train"], folds=1, progress=lambda _: None)

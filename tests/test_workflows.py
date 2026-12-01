@@ -159,10 +159,12 @@ class SmallFormsTests(unittest.TestCase):
     def test_the_train_choices_map_to_the_two_switches(self):
         field = load("3-train-and-release.yml")["on"]["workflow_dispatch"]["inputs"]["train_options"]
         self.assertEqual(field["default"], "default")
-        self.assertEqual(field["options"], ["default", "all models", "prepare data again", "all models and prepare data again"])
+        self.assertEqual(field["options"], ["default", "all models", "numpy models only", "prepare data again",
+                                            "all models and prepare data again", "numpy models only and prepare data again"])
         text = (WORKFLOWS / "3-train-and-release.yml").read_text(encoding="utf-8")
         self.assertIn('*"prepare data again"*) export FORCE_PREPARE=true', text)
         self.assertIn('"all models"*) export INCLUDE_NUMPY_MODELS=true', text)
+        self.assertIn('"numpy models only"*) export INCLUDE_NUMPY_MODELS=only', text)
 
     def test_teardown_removes_nothing_without_the_typed_stack_name(self):
         text = (WORKFLOWS / "2-env-lifecycle.yml").read_text(encoding="utf-8")

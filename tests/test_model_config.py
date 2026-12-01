@@ -39,6 +39,17 @@ class ModelConfigTests(unittest.TestCase):
         self.assertLess(complexity_ranks(config)["logistic_regression"],
                         complexity_ranks(config)["hist_gradient_boosting"])
 
+    def test_numpy_only_keeps_the_reference_and_drops_every_scikit_learn_model(self):
+        from sepsis_warning.models.factory import candidate_names
+
+        config, _ = load_model_config()
+        self.assertEqual(candidate_names(config), ["constant_prior", "logistic_regression", "random_forest", "hist_gradient_boosting"])
+        self.assertEqual(candidate_names(config, include_numpy=True)[4:],
+                         ["numpy_logistic_regression", "numpy_random_forest", "numpy_gradient_boosting"])
+        only = candidate_names(config, numpy_only=True)
+        self.assertEqual(only, ["constant_prior", "numpy_logistic_regression", "numpy_random_forest", "numpy_gradient_boosting"])
+        self.assertEqual(list(candidate_models(0, config, numpy_only=True)), only)
+
     def test_settings_come_from_the_file_and_change_its_hash(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "models.toml"

@@ -72,15 +72,31 @@ def load_model_config(path: Path | None = None) -> tuple[dict, str]:
     return config, hashlib.sha256(raw).hexdigest()
 
 
-def candidate_models(seed, config: dict | None = None, include_numpy: bool = False) -> dict:
-    """Unfitted estimators by name: enabled entries, plus NumPy ones when asked."""
+def candidate_names(config: dict, include_numpy: bool = False, numpy_only: bool = False) -> list[str]:
+    """Names in the pool: enabled entries; plus the NumPy ones when asked; or only NumPy ones and the reference.
+
+    ``numpy_only`` keeps the constant prior (the reference the promotion gates compare against) and every NumPy
+    entry, enabled or not, and drops the scikit-learn models. Tuning and training both use this, so a model is
+    tuned exactly when it is a candidate.
+    """
+    names = []
+    for name, entry in config.items():
+        numpy = entry["kind"].startswith("numpy.")
+        if numpy_only:
+            wanted = numpy or entry["kind"] == "sklearn.constant_prior"
+        else:
+            wanted = entry.get("enabled", True) or (include_numpy and numpy)
+        if wanted:
+            names.append(name)
+    return names
+
+
+def candidate_models(seed, config: dict | None = None, include_numpy: bool = False, numpy_only: bool = False) -> dict:
+    """Unfitted estimators by name: enabled entries, plus NumPy ones when asked, or only the NumPy ones."""
     if config is None:
         config, _ = load_model_config()
-    models = {}
-    for name, entry in config.items():
-        wanted = entry.get("enabled", True) or (include_numpy and entry["kind"].startswith("numpy."))
-        if wanted:
-            models[name] = BUILDERS[entry["kind"]](seed, dict(entry.get("params", {})))
+    models = {name: BUILDERS[config[name]["kind"]](seed, dict(config[name].get("params", {})))
+              for name in candidate_names(config, include_numpy, numpy_only)}
     if not models:
         raise ValueError("no candidate model is enabled")
     return models
