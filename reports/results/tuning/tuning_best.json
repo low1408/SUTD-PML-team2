@@ -8,16 +8,16 @@
         "solver": "liblinear"
       },
       "trial": 5,
-      "cv_ap_mean": 0.08551537551120969,
-      "cv_ap_std": 0.007209218182733329,
+      "cv_ap_mean": 0.08551537967924651,
+      "cv_ap_std": 0.007209282093708016,
       "reference_params": {
         "C": 0.3,
         "class_weight": "balanced",
         "max_iter": 1000,
         "solver": "liblinear"
       },
-      "reference_cv_ap_mean": 0.08514272910526195,
-      "ap_gain_over_reference": 0.000372646405947738,
+      "reference_cv_ap_mean": 0.0851428506484827,
+      "ap_gain_over_reference": 0.0003725290307638046,
       "configurations_tried": 6,
       "winner_is_reference": false
     },
