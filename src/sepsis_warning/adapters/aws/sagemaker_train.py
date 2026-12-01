@@ -55,6 +55,14 @@ def _params(root: Path) -> dict:
     return json.loads(config.read_text(encoding="utf-8")) if config.is_file() else {}
 
 
+def _numpy_mode(value) -> tuple[bool, bool]:
+    """``include_numpy_models`` is ``false``, ``true`` (add the NumPy models) or ``only`` (just the NumPy models)."""
+    text = str(value or "false").strip().lower()
+    if text == "only":
+        return True, True
+    return _flag(text), False
+
+
 def build_args(root: Path) -> Namespace:
     params = _params(root)
     tuned = root / "input" / "data" / "config" / "tuned_models.toml"
@@ -81,7 +89,9 @@ def build_args(root: Path) -> Namespace:
         splits_summary=summary if summary.is_file() else None,
         dvc_lock=dvc_lock if dvc_lock.is_file() else None,
         mlflow_uri=tracking, register_model=_flag(params.get("register_model", "false")) and tracking is not None,
-        models_config=tuned if tuned.is_file() else None, include_numpy_models=_flag(params.get("include_numpy_models", "false")),
+        models_config=tuned if tuned.is_file() else None,
+        include_numpy_models=_numpy_mode(params.get("include_numpy_models"))[0],
+        numpy_models_only=_numpy_mode(params.get("include_numpy_models"))[1],
         skip_data_checks=_flag(params.get("skip_data_checks", "false")),
         require_gates=_flag(params.get("require_gates", "false")),
         require_real_data=_flag(params.get("require_real_data", "false")),
@@ -355,7 +365,8 @@ def tune_data(root: Path, params: dict, args: Namespace, client=None) -> Path:
             data=args.data, splits=args.splits, output=output, seed=args.seed, window=args.window,
             folds=int(params.get("folds", 3)), trials=trials,
             max_stays=int(params["max_stays"]) if params.get("max_stays") else None, models=None, models_config=None,
-            space_config=None, mlflow_uri=args.mlflow_uri))
+            space_config=None, mlflow_uri=args.mlflow_uri,
+            include_numpy_models=args.include_numpy_models, numpy_models_only=args.numpy_models_only))
     bucket, run_id = params.get("publish_bucket"), params.get("run_id")
     if bucket and run_id:
         print("Uploaded: " + ", ".join(_upload(output, bucket, f"tuning/{run_id}", client=client)), flush=True)

@@ -108,6 +108,8 @@ def main():
                              help="Candidate models and settings (default: the packaged models.toml)")
         command.add_argument("--include-numpy-models", action="store_true",
                              help="Also fit the hand-written NumPy models as candidates (slower)")
+        command.add_argument("--numpy-models-only", action="store_true",
+                             help="Fit only the hand-written NumPy models (and the constant-prior reference)")
         command.add_argument("--skip-data-checks", action="store_true",
                              help="Do not run the schema checks on a Parquet table before training")
         command.add_argument("--importance-repeats", type=int, default=3,
@@ -126,6 +128,10 @@ def main():
     tune.add_argument("--max-stays", type=int, default=None,
                       help="Search on a seeded random subset of training stays (faster; recorded in the result)")
     tune.add_argument("--models", nargs="+", default=None, help="Only tune these models (default: all with a space)")
+    tune.add_argument("--include-numpy-models", action="store_true",
+                      help="Also tune the hand-written NumPy models that have a search space (slower)")
+    tune.add_argument("--numpy-models-only", action="store_true",
+                      help="Tune only the hand-written NumPy models that have a search space")
     tune.add_argument("--models-config", type=Path, default=None, help="Reference settings (default: models.toml)")
     tune.add_argument("--space-config", type=Path, default=None, help="Search space (default: tuning_space.toml)")
     tune.add_argument("--mlflow-uri", default=None,

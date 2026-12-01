@@ -182,3 +182,11 @@ class ModeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NumpyModeTests(unittest.TestCase):
+    def test_the_switch_reads_false_true_and_only(self):
+        from sepsis_warning.adapters.aws.sagemaker_train import _numpy_mode
+
+        self.assertEqual([_numpy_mode(value) for value in (None, "false", "true", "TRUE", "only", " Only ")],
+                         [(False, False), (False, False), (True, False), (True, False), (True, True), (True, True)])
