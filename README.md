@@ -31,6 +31,7 @@ not evidence of model performance.
 
 | Goal | Start here |
 |---|---|
+| Run the whole pipeline step by step and see the results (Jupyter) | [notebooks/run_full_project.ipynb](notebooks/run_full_project.ipynb) |
 | Understand the repository and code | [Code map and data contracts](docs/agent-repository-guide.md) |
 | Run a real-data ML experiment | [Real-data workflow](docs/testing/real-data.md) |
 | Measure the deployed API | [AWS API performance test](docs/testing/performance.md) |
