@@ -81,7 +81,7 @@ class LiveTuningTests(unittest.TestCase):
         for model, best in summary["models"].items():       # exactly the winner of each model carries best=true
             winners = [r for r in trials if r.data.tags["model"] == model and r.data.tags["best"] == "true"]
             self.assertEqual([int(r.data.tags["mlflow.runName"].rsplit("-", 1)[1]) for r in winners], [best["trial"]])
-        self.assertEqual({a.path for a in client.list_artifacts(parent)}, set(TUNING_ARTIFACTS))
+        self.assertEqual({a.path for a in client.list_artifacts(parent)}, set(TUNING_ARTIFACTS) | {"tables"})
         parent_run = client.get_run(parent)
         self.assertEqual({item.dataset.name for item in parent_run.inputs.dataset_inputs}, {"train"})
         self.assertEqual(parent_run.data.params["space_sha256"], "b" * 64)

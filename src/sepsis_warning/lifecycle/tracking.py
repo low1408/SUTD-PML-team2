@@ -80,6 +80,11 @@ EXPERIMENT_DESCRIPTIONS = {
 }
 # Aggregate files from `tune`: scores per configuration, never patient-level rows.
 TUNING_ARTIFACTS = ("tuning_results.csv", "tuning_best.json", "tuned_models.toml")
+# Aggregate CSV tables that are also logged as MLflow tables (sortable and filterable in the UI), beside the file itself.
+# One row per model, per group or per configuration: never stay-level rows, so the NEVER_LOGGED files cannot be among them.
+TABLE_FILES = frozenset({"tuning_results.csv", "validation_models.csv", "metrics_table.csv", "subgroup_table.csv",
+                         "test_metrics_table.csv"})
+MAX_TABLE_ROWS = 2000
 
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
@@ -391,6 +396,9 @@ def log_report_artifacts(report_dir: Path, tracking_uri: str, run_id: str, files
         with mlflow_module.start_run(run_id=run_id):
             for name in present:
                 mlflow_module.log_artifact(str(Path(report_dir) / name), artifact_path="model-report")
+            for name in present:
+                if name in TABLE_FILES:
+                    log_csv_table(mlflow_module, Path(report_dir) / name, "model-report/tables")
     return present
 
 
@@ -426,6 +434,27 @@ def _require_sagemaker_plugin():
         ) from error
 
 
+def log_csv_table(mlflow_module, path: Path, artifact_dir: str) -> bool:
+    """Log an allow-listed aggregate CSV as an MLflow table on the active run, under ``<artifact_dir>/<name>.json``.
+
+    The UI shows a table sortable and filterable, and ``mlflow.load_table`` reads it back across runs. The plain file is
+    still attached by the caller. Only names in ``TABLE_FILES`` are accepted (a stay-level file never is), a table over
+    ``MAX_TABLE_ROWS`` rows is skipped, and a logging problem is printed and ignored. Returns whether a table was logged.
+    """
+    path = Path(path)
+    if path.name in NEVER_LOGGED or path.name not in TABLE_FILES:
+        raise ValueError(f"not an aggregate table: {path.name}")
+    try:
+        frame = pd.read_csv(path)
+        if frame.empty or len(frame) > MAX_TABLE_ROWS:
+            return False
+        mlflow_module.log_table(data=frame, artifact_file=f"{artifact_dir.strip('/')}/{path.stem}.json")
+        return True
+    except Exception as error:  # noqa: BLE001 - a table is a convenience; the file is already attached
+        print(f"MLflow table {path.name} not logged: {type(error).__name__}: {error}", flush=True)
+        return False
+
+
 def _log_trial_run(mlflow_module, trial: dict, is_best: bool) -> str:
     """One nested run for one configuration tried: its parameters and cross-validation scores. Returns the run id."""
     with mlflow_module.start_run(run_name=f"{trial['model']}-{trial['trial']}", nested=True) as child:
@@ -456,6 +485,8 @@ def _log_tuning_footer(mlflow_module, output_dir: Path, summary: dict) -> None:
     for name in TUNING_ARTIFACTS:
         if (output_dir / name).exists():
             mlflow_module.log_artifact(str(output_dir / name))
+    if (output_dir / "tuning_results.csv").exists():
+        log_csv_table(mlflow_module, output_dir / "tuning_results.csv", "tables")
 
 
 def log_tuning(output_dir: Path, tracking_uri: str, experiment: str = TUNING_EXPERIMENT,
@@ -748,6 +779,8 @@ def log_run(run_dir: Path, tracking_uri: str, experiment: str = SELECTION_EXPERI
         for name in sorted(LOGGABLE_ARTIFACTS):
             if (run_dir / name).exists():
                 mlflow_module.log_artifact(str(run_dir / name))
+        if (run_dir / "validation_models.csv").exists():
+            log_csv_table(mlflow_module, run_dir / "validation_models.csv", "tables")
         for row in candidates:
             name = row.get("model", "candidate")
             info = details.get(name, {})
