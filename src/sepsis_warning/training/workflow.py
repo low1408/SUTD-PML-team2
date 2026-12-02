@@ -105,6 +105,25 @@ def find_splits_summary(args):
 
 
 def run_experiment(args):
+    """Train, select and (optionally) register. With a tracking store, a resources run records CPU and memory meanwhile."""
+    monitor = None
+    if getattr(args, "mlflow_uri", None) and getattr(args, "system_metrics", True):
+        from ..lifecycle.tracking import ResourceRun
+
+        monitor = ResourceRun(args.mlflow_uri, "train").start()
+    try:
+        # The monitor is closed before the selection run is logged: MLflow allows one active run per thread.
+        return _run_experiment(args, on_fitted=monitor.stop if monitor else None)
+    except BaseException:
+        if monitor:
+            monitor.stop("FAILED")
+        raise
+    finally:
+        if monitor:
+            monitor.stop()
+
+
+def _run_experiment(args, on_fitted=None):
     from ..lifecycle.manifest import build_manifest, write_manifest
     from ..lifecycle.tracking import log_run, run_metadata
     from ..reporting.report import write_report
@@ -252,6 +271,8 @@ def run_experiment(args):
           f"{', '.join(selection['within_one_standard_error'])})", flush=True)
     print(f"Validation replay: {(args.output / 'replay.html').resolve()}", flush=True)
     print("Test splits were not scored. After the model is reviewed and frozen, run `evaluate` once.", flush=True)
+    if on_fitted is not None:
+        on_fitted()
     if args.mlflow_uri:
         run_id = log_run(args.output, args.mlflow_uri)
         print(f"MLflow run: {run_id}", flush=True)
@@ -270,7 +291,7 @@ def run_experiment(args):
 
 def run_tune(args):
     """Hyperparameter search on the training split only; writes tuned settings for `train --models-config`."""
-    from ..lifecycle.tracking import log_tuning
+    from ..lifecycle.tracking import TuningRunLog
     from . import tuning
 
     if args.output.exists() and any(args.output.iterdir()):
@@ -278,13 +299,21 @@ def run_tune(args):
     cohorts, synthetic = load_cohorts(args)
     models_config, models_sha = load_model_config(args.models_config)
     space, space_sha = tuning.load_space(args.space_config)
-    results, summary, tuned = tuning.run_search(
-        cohorts["train"], models_config=models_config, space=space, window=args.window, folds=args.folds,
-        trials=args.trials, seed=args.seed, max_stays=args.max_stays, only=args.models,
-        include_numpy=getattr(args, "include_numpy_models", False) or getattr(args, "numpy_models_only", False),
-        numpy_only=getattr(args, "numpy_models_only", False),
-        progress=lambda message: print(message, flush=True),
-    )
+    # With a tracking store the search is logged as it goes: each trial is a nested run as soon as it is scored.
+    live = TuningRunLog(args.mlflow_uri, system_metrics=getattr(args, "system_metrics", True)) if args.mlflow_uri else None
+    hooks = {} if live is None else {"on_start": live.start, "on_trial": live.trial, "on_model": live.model_done}
+    try:
+        results, summary, tuned = tuning.run_search(
+            cohorts["train"], models_config=models_config, space=space, window=args.window, folds=args.folds,
+            trials=args.trials, seed=args.seed, max_stays=args.max_stays, only=args.models,
+            include_numpy=getattr(args, "include_numpy_models", False) or getattr(args, "numpy_models_only", False),
+            numpy_only=getattr(args, "numpy_models_only", False), search=getattr(args, "search", "random"),
+            progress=lambda message: print(message, flush=True), **hooks,
+        )
+    except BaseException as error:
+        if live is not None:
+            live.fail(error)
+        raise
     data_note = "synthetic_fixture" if synthetic else "physionet"
     found = find_splits_summary(args)
     if found is not None:
@@ -304,8 +333,10 @@ def run_tune(args):
     print(f"Tuned settings: {(args.output / 'tuned_models.toml').resolve()}")
     print("Next: python -m sepsis_warning train --models-config "
           f"{args.output / 'tuned_models.toml'} ...", flush=True)
-    if args.mlflow_uri:
-        print(f"MLflow tuning run: {log_tuning(args.output, args.mlflow_uri)}", flush=True)
+    if live is not None:
+        run_id = live.finish(args.output)
+        print(f"MLflow tuning run: {run_id}" if run_id else "MLflow tuning run: not completed (see the message above)",
+              flush=True)
 
 BASELINE_SPLITS = ["validation", "internal_test", "external_test"]
 
