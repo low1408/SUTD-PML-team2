@@ -131,10 +131,12 @@ def cross_validate(builder_kind: str, params: dict, table: pd.DataFrame, columns
 def run_search(train_patients, *, models_config: dict | None = None, space: dict | None = None,
                window: int = 6, folds: int = 3, trials: int = 12, seed: int = 42, max_stays: int | None = None,
                only: list[str] | None = None, include_numpy: bool = False, numpy_only: bool = False,
-               progress=print) -> tuple[pd.DataFrame, dict, dict]:
+               on_start=None, on_trial=None, on_model=None, progress=print) -> tuple[pd.DataFrame, dict, dict]:
     """Search every tunable model. Returns (results table, best-per-model summary, tuned models config).
 
-    ``train_patients`` must be the training cohort and nothing else.
+    ``train_patients`` must be the training cohort and nothing else. The optional hooks are called as the search goes, so a
+    caller can log it live: ``on_start(meta)`` once the feature table is built, ``on_trial(row)`` after each configuration
+    is scored, and ``on_model(name, best)`` when one model's search is done.
     """
     if folds < 2:
         raise ValueError("folds must be at least 2")
@@ -155,6 +157,9 @@ def run_search(train_patients, *, models_config: dict | None = None, space: dict
     tunable = [name for name in pool if name in space and (only is None or name in only)]
     if not tunable:
         raise ValueError("no model in the config has a search space; check --models and the space file")
+    if on_start is not None:
+        on_start({"folds": folds, "trials_per_model": trials, "seed": seed, "stays_used": len(patients),
+                  "hours_used": int(len(table)), "window_hours": window, "models": tunable})
     rows, best = [], {}
     for model_index, name in enumerate(tunable):
         entry = models_config[name]
@@ -168,6 +173,8 @@ def run_search(train_patients, *, models_config: dict | None = None, space: dict
             row = {"model": name, "trial": trial, "is_reference": trial == 0,
                    "params": json.dumps(params, sort_keys=True), **scores}
             model_rows.append(row)
+            if on_trial is not None:
+                on_trial(row)
             progress(f"  {name} #{trial:<2} AP {scores['cv_ap_mean']:.4f} +/- {scores['cv_ap_std']:.4f} "
                      f"AUROC {scores['cv_auroc_mean']:.4f} ({scores['fit_seconds']}s)"
                      f"{'  [reference]' if trial == 0 else ''}")
@@ -182,6 +189,8 @@ def run_search(train_patients, *, models_config: dict | None = None, space: dict
             "configurations_tried": len(model_rows),
             "winner_is_reference": winner["trial"] == 0,
         }
+        if on_model is not None:
+            on_model(name, best[name])
     results = pd.DataFrame(rows, columns=RESULT_COLUMNS)
     tuned = {name: dict(entry) for name, entry in models_config.items()}
     for name, summary in best.items():

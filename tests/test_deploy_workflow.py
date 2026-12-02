@@ -128,7 +128,8 @@ class DeployWorkflowTests(unittest.TestCase):
 
     def test_mlflow_floor_matches_the_api_the_registry_uses(self):
         text = (PATH.parents[2] / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('tracking = ["mlflow>=3.0,<4"]', text)    # registry.py logs models with the MLflow 3 name= argument
+        # registry.py logs models with the MLflow 3 name= argument; psutil beside it is for MLflow system metrics
+        self.assertRegex(text, r'tracking = \["mlflow>=3\.0,<4"(, "psutil>=[0-9.]+,<[0-9]+")?\]')
 
     def test_untrusted_text_goes_through_env_not_inline(self):
         for job in self.jobs.values():
