@@ -1,8 +1,8 @@
 {
-  "run_dir": "/tmp/sepsis-ecs-91b00h3k/model",
+  "run_dir": "/tmp/sepsis-ecs-1susg3id/model",
   "seed": 42,
   "bootstrap_draws": 200,
-  "selected_model": "random_forest",
+  "selected_model": "numpy_random_forest",
   "split_used": "validation",
   "metrics_files": [
     "metrics_table.csv",
@@ -118,7 +118,7 @@
       "title": "Hyperparameter search",
       "shows": "Cross-validated average precision of every configuration tried, with the reference and best marked.",
       "made_from": [
-        "/tmp/sepsis-ecs-91b00h3k/input/data/config/tuning_results.csv"
+        "/tmp/sepsis-ecs-1susg3id/input/data/config/tuning_results.csv"
       ],
       "recreate": "python -m sepsis_warning model-report --run artifacts/real --output reports/results --tuning artifacts/tuning --bootstrap 200",
       "contains_stay_level_data": false

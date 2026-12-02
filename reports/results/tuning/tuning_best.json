@@ -1,73 +1,61 @@
 {
   "models": {
-    "logistic_regression": {
+    "numpy_logistic_regression": {
       "params": {
         "C": 0.01,
-        "class_weight": "balanced",
-        "max_iter": 1000,
-        "solver": "liblinear"
+        "class_weight": "balanced"
       },
       "trial": 5,
-      "cv_ap_mean": 0.08551537967924651,
-      "cv_ap_std": 0.007209282093708016,
+      "cv_ap_mean": 0.08550843564630022,
+      "cv_ap_std": 0.00720682704011484,
       "reference_params": {
         "C": 0.3,
-        "class_weight": "balanced",
-        "max_iter": 1000,
-        "solver": "liblinear"
+        "class_weight": "balanced"
       },
-      "reference_cv_ap_mean": 0.0851428506484827,
-      "ap_gain_over_reference": 0.0003725290307638046,
+      "reference_cv_ap_mean": 0.08514181989066838,
+      "ap_gain_over_reference": 0.00036661575563183557,
       "configurations_tried": 6,
       "winner_is_reference": false
     },
-    "random_forest": {
+    "numpy_random_forest": {
       "params": {
-        "class_weight": "balanced",
         "max_depth": 8,
-        "max_features": 0.3,
-        "min_samples_leaf": 10,
-        "n_estimators": 100,
-        "n_jobs": 2
+        "max_features": 83,
+        "min_samples_leaf": 40,
+        "n_estimators": 100
       },
-      "trial": 2,
-      "cv_ap_mean": 0.09025255221801866,
-      "cv_ap_std": 0.010073982951035189,
+      "trial": 6,
+      "cv_ap_mean": 0.09199657599932654,
+      "cv_ap_std": 0.011198301630536742,
       "reference_params": {
-        "class_weight": "balanced",
         "max_depth": 8,
         "min_samples_leaf": 20,
-        "n_estimators": 80,
-        "n_jobs": 2
+        "n_estimators": 80
       },
-      "reference_cv_ap_mean": 0.08941446842701677,
-      "ap_gain_over_reference": 0.0008380837910018923,
+      "reference_cv_ap_mean": 0.08078535641787421,
+      "ap_gain_over_reference": 0.011211219581452325,
       "configurations_tried": 7,
       "winner_is_reference": false
     },
-    "hist_gradient_boosting": {
+    "numpy_gradient_boosting": {
       "params": {
-        "class_weight": "balanced",
-        "early_stopping": false,
         "l2_regularization": 2.0,
         "learning_rate": 0.03,
-        "max_iter": 300,
+        "max_iter": 200,
         "max_leaf_nodes": 7,
         "min_samples_leaf": 50
       },
       "trial": 1,
-      "cv_ap_mean": 0.10692372767376075,
-      "cv_ap_std": 0.01989227640237598,
+      "cv_ap_mean": 0.10793404571557191,
+      "cv_ap_std": 0.01881303806577712,
       "reference_params": {
-        "class_weight": "balanced",
-        "early_stopping": false,
         "l2_regularization": 2.0,
         "learning_rate": 0.06,
         "max_iter": 100,
         "max_leaf_nodes": 15
       },
-      "reference_cv_ap_mean": 0.10551051307074688,
-      "ap_gain_over_reference": 0.001413214603013871,
+      "reference_cv_ap_mean": 0.10249440088252065,
+      "ap_gain_over_reference": 0.00543964483305126,
       "configurations_tried": 7,
       "winner_is_reference": false
     }
@@ -84,6 +72,6 @@
   "source_parquet_sha256": "85f044951122bff3a18adaa1a5b8e86b620a752e14e6553b4c241b10706bba85",
   "splits_csv_sha256": "c71b3b34f59a0bf0f5de724d94de211c65f0fee83d0f72a712fa6b77f358c800",
   "models_config_sha256": "c318eaa170ad098eda866ea07750f329372450fc382874e9cb4663486ad1a35c",
-  "space_sha256": "4d33f101753a119c3986e4d86e2407b521fc2058bd8186869506d0e0763065c3",
+  "space_sha256": "9a8ceb7c<aws-account>a31064531eb318da315c165bfe63e77a6823dae649cc",
   "data": "physionet"
 }
