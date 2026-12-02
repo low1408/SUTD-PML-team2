@@ -24,6 +24,15 @@ raw scores, so no calibration or alert policy is involved. The best configuratio
 model is written to ``tuned_models.toml``, which ``train --models-config`` reads. The
 final model choice among the tuned candidates is still made on the validation split.
 
+Two ways to search
+------------------
+``random`` (the default) tries the reference settings and then ``trials`` distinct configurations sampled at random from
+the space (a space smaller than that is searched completely). ``optuna`` (``--search optuna``) keeps the same budget,
+the same folds and the same score, but chooses each next configuration with Optuna's TPE sampler (seeded) and stops a
+trial early when its running mean average precision after a fold is below the median of the earlier trials at that fold
+(the median pruner). The reference settings are always scored first and never pruned. A pruned trial is recorded with the
+folds it finished and is never the winner. Both write the same files, so every later step is unchanged.
+
 Honest reporting
 ----------------
 Trying many configurations and keeping the best flatters the cross-validation score.
@@ -48,9 +57,10 @@ from ..models.factory import BUILDERS, candidate_names, load_model_config
 
 DEFAULT_SPACE = Path(__file__).with_name("tuning_space.toml")
 SELECTION_METRIC = "cv_ap_mean"
+SEARCHES = ("random", "optuna")
 RESULT_COLUMNS = [
     "model", "trial", "is_reference", "params", "cv_ap_mean", "cv_ap_std", "cv_auroc_mean", "cv_auroc_std",
-    "folds_scored", "fit_seconds",
+    "folds_scored", "fit_seconds", "pruned",
 ]
 
 
@@ -105,8 +115,12 @@ def grouped_folds(table: pd.DataFrame, folds: int, seed: int):
 
 
 def cross_validate(builder_kind: str, params: dict, table: pd.DataFrame, columns: list[str],
-                   folds: list, seed: int) -> dict:
-    """Mean and spread of AP and AUROC over folds for one configuration."""
+                   folds: list, seed: int, after_fold=None) -> dict:
+    """Mean and spread of AP and AUROC over folds for one configuration.
+
+    ``after_fold(folds_scored, running_mean_ap)`` is called after each scored fold; whatever it raises (the Optuna pruner
+    raises ``TrialPruned``) stops the cross-validation there.
+    """
     average_precision, auroc = [], []
     started = time.perf_counter()
     for train_index, test_index in folds:
@@ -119,6 +133,8 @@ def cross_validate(builder_kind: str, params: dict, table: pd.DataFrame, columns
             scores = model.predict_proba(test[columns])[:, 1]
         average_precision.append(average_precision_score(test["label"], scores))
         auroc.append(roc_auc_score(test["label"], scores))
+        if after_fold is not None:
+            after_fold(len(average_precision), float(np.mean(average_precision)))
     if len(average_precision) < 2:
         raise ValueError("fewer than two folds contain both classes; use more stays or fewer folds")
     return {
@@ -131,15 +147,19 @@ def cross_validate(builder_kind: str, params: dict, table: pd.DataFrame, columns
 def run_search(train_patients, *, models_config: dict | None = None, space: dict | None = None,
                window: int = 6, folds: int = 3, trials: int = 12, seed: int = 42, max_stays: int | None = None,
                only: list[str] | None = None, include_numpy: bool = False, numpy_only: bool = False,
-               on_start=None, on_trial=None, on_model=None, progress=print) -> tuple[pd.DataFrame, dict, dict]:
+               search: str = "random", on_start=None, on_trial=None, on_model=None,
+               progress=print) -> tuple[pd.DataFrame, dict, dict]:
     """Search every tunable model. Returns (results table, best-per-model summary, tuned models config).
 
     ``train_patients`` must be the training cohort and nothing else. The optional hooks are called as the search goes, so a
     caller can log it live: ``on_start(meta)`` once the feature table is built, ``on_trial(row)`` after each configuration
-    is scored, and ``on_model(name, best)`` when one model's search is done.
+    is scored, and ``on_model(name, best)`` when one model's search is done. ``search`` is ``random`` or ``optuna``
+    (see the module docstring); the budget, folds and score are the same for both.
     """
     if folds < 2:
         raise ValueError("folds must be at least 2")
+    if search not in SEARCHES:
+        raise ValueError(f"search must be one of {', '.join(SEARCHES)}, not {search!r}")
     if models_config is None:
         models_config, _ = load_model_config()
     if space is None:
@@ -159,27 +179,36 @@ def run_search(train_patients, *, models_config: dict | None = None, space: dict
         raise ValueError("no model in the config has a search space; check --models and the space file")
     if on_start is not None:
         on_start({"folds": folds, "trials_per_model": trials, "seed": seed, "stays_used": len(patients),
-                  "hours_used": int(len(table)), "window_hours": window, "models": tunable})
+                  "hours_used": int(len(table)), "window_hours": window, "models": tunable, "search": search})
     rows, best = [], {}
     for model_index, name in enumerate(tunable):
         entry = models_config[name]
-        rng = np.random.default_rng([seed, model_index])
-        configurations = sample_trials(space[name], entry.get("params", {}), trials, rng)
-        progress(f"Tuning {name}: {len(configurations)} configurations x {folds} folds "
-                 f"on {len(patients)} stays ({len(table)} hours)")
-        model_rows = []
-        for trial, params in enumerate(configurations):
-            scores = cross_validate(entry["kind"], params, table, columns, fold_indexes, seed)
-            row = {"model": name, "trial": trial, "is_reference": trial == 0,
-                   "params": json.dumps(params, sort_keys=True), **scores}
-            model_rows.append(row)
-            if on_trial is not None:
-                on_trial(row)
-            progress(f"  {name} #{trial:<2} AP {scores['cv_ap_mean']:.4f} +/- {scores['cv_ap_std']:.4f} "
-                     f"AUROC {scores['cv_auroc_mean']:.4f} ({scores['fit_seconds']}s)"
-                     f"{'  [reference]' if trial == 0 else ''}")
+        if search == "optuna":
+            from .optuna_search import search_model
+
+            model_rows = search_model(name, entry, space[name], trials=trials, table=table, columns=columns,
+                                      folds=fold_indexes, seed=seed, model_index=model_index, on_trial=on_trial,
+                                      progress=progress, stays=len(patients), hours=len(table))
+        else:
+            rng = np.random.default_rng([seed, model_index])
+            configurations = sample_trials(space[name], entry.get("params", {}), trials, rng)
+            progress(f"Tuning {name}: {len(configurations)} configurations x {folds} folds "
+                     f"on {len(patients)} stays ({len(table)} hours)")
+            model_rows = []
+            for trial, params in enumerate(configurations):
+                scores = cross_validate(entry["kind"], params, table, columns, fold_indexes, seed)
+                row = {"model": name, "trial": trial, "is_reference": trial == 0,
+                       "params": json.dumps(params, sort_keys=True), **scores, "pruned": False}
+                model_rows.append(row)
+                if on_trial is not None:
+                    on_trial(row)
+                progress(f"  {name} #{trial:<2} AP {scores['cv_ap_mean']:.4f} +/- {scores['cv_ap_std']:.4f} "
+                         f"AUROC {scores['cv_auroc_mean']:.4f} ({scores['fit_seconds']}s)"
+                         f"{'  [reference]' if trial == 0 else ''}")
         rows.extend(model_rows)
-        winner = max(model_rows, key=lambda r: (r["cv_ap_mean"], r["cv_auroc_mean"], -r["trial"]))
+        # A pruned trial stopped early on a partial score; it can never be the winner.
+        winner = max((r for r in model_rows if not r["pruned"]),
+                     key=lambda r: (r["cv_ap_mean"], r["cv_auroc_mean"], -r["trial"]))
         reference = model_rows[0]
         best[name] = {
             "params": json.loads(winner["params"]), "trial": winner["trial"],
@@ -187,6 +216,7 @@ def run_search(train_patients, *, models_config: dict | None = None, space: dict
             "reference_params": json.loads(reference["params"]), "reference_cv_ap_mean": reference["cv_ap_mean"],
             "ap_gain_over_reference": winner["cv_ap_mean"] - reference["cv_ap_mean"],
             "configurations_tried": len(model_rows),
+            "configurations_pruned": sum(bool(r["pruned"]) for r in model_rows),
             "winner_is_reference": winner["trial"] == 0,
         }
         if on_model is not None:
@@ -197,7 +227,7 @@ def run_search(train_patients, *, models_config: dict | None = None, space: dict
         tuned[name] = {**tuned[name], "params": summary["params"]}
     meta = {
         "selection_metric": SELECTION_METRIC, "folds": folds, "trials_per_model": trials, "seed": seed,
-        "stays_used": len(patients), "hours_used": int(len(table)), "window_hours": window,
+        "search": search, "stays_used": len(patients), "hours_used": int(len(table)), "window_hours": window,
         "septic_stays": int(sum(p.septic for p in patients)),
         "note": ("Cross-validation on the training split only; calibration, validation and test splits were "
                  "not read. The best cross-validation score is optimistic because it is the best of several "

@@ -307,7 +307,7 @@ def run_tune(args):
             cohorts["train"], models_config=models_config, space=space, window=args.window, folds=args.folds,
             trials=args.trials, seed=args.seed, max_stays=args.max_stays, only=args.models,
             include_numpy=getattr(args, "include_numpy_models", False) or getattr(args, "numpy_models_only", False),
-            numpy_only=getattr(args, "numpy_models_only", False),
+            numpy_only=getattr(args, "numpy_models_only", False), search=getattr(args, "search", "random"),
             progress=lambda message: print(message, flush=True), **hooks,
         )
     except BaseException as error:

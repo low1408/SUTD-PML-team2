@@ -460,7 +460,8 @@ def _log_trial_run(mlflow_module, trial: dict, is_best: bool) -> str:
     with mlflow_module.start_run(run_name=f"{trial['model']}-{trial['trial']}", nested=True) as child:
         mlflow_module.set_tags({"model": trial["model"], "run_kind": "tuning_trial",
                                 "reference": str(bool(trial["is_reference"])).lower(),
-                                "best": str(is_best).lower()})
+                                "best": str(is_best).lower(),
+                                "pruned": str(bool(trial.get("pruned", False))).lower()})
         mlflow_module.log_params({f"param.{key}": str(value)[:250]
                                   for key, value in json.loads(trial["params"]).items()})
         mlflow_module.log_metrics(_numeric({key: trial[key] for key in
@@ -513,6 +514,7 @@ def log_tuning(output_dir: Path, tracking_uri: str, experiment: str = TUNING_EXP
         mlflow_module.log_params({
             "folds": summary["folds"], "trials_per_model": summary["trials_per_model"], "seed": summary["seed"],
             "stays_used": summary["stays_used"], "window_hours": summary["window_hours"],
+            "search": summary.get("search", "random"),
         })
         for model, best in summary["models"].items():
             _log_model_best(mlflow_module, model, best)
@@ -640,7 +642,7 @@ class TuningRunLog:
                                   **_pipeline_tags()})
             self.mlflow.log_params({"folds": meta["folds"], "trials_per_model": meta["trials_per_model"],
                                     "seed": meta["seed"], "stays_used": meta["stays_used"],
-                                    "window_hours": meta["window_hours"]})
+                                    "window_hours": meta["window_hours"], "search": meta.get("search", "random")})
         self._guard("start", go)
 
     def trial(self, row: dict) -> None:

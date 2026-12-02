@@ -620,12 +620,15 @@ cmd_pipeline() {
   # (and the constant-prior reference). Slower; every candidate's fit time is in candidate_details.json and in MLflow.
   local numpy="${INCLUDE_NUMPY_MODELS:-false}"
   case "$numpy" in true|false|only) ;; *) fail "INCLUDE_NUMPY_MODELS must be false, true or only" ;; esac
-  input="$(printf '{"image_tag": "training-%s", "git_commit": "%s", "require_real_data": "%s", "prepare": "%s", "data_source": "%s", "limit": "%s", "trials": "%s", "instance_type": "%s", "force": "%s", "numpy_models": "%s"}' \
-    "$TAG" "$(git -C "$ROOT" rev-parse HEAD)" "$real" "$prepare" "$source" "$limit" "$trials" "$instance_type" "$force" "$numpy")"
+  # TUNE_SEARCH=optuna searches with Optuna (TPE sampling, median pruning) instead of random sampling; same budget, folds and score.
+  local search="${TUNE_SEARCH:-random}"
+  case "$search" in random|optuna) ;; *) fail "TUNE_SEARCH must be random or optuna" ;; esac
+  input="$(printf '{"image_tag": "training-%s", "git_commit": "%s", "require_real_data": "%s", "prepare": "%s", "data_source": "%s", "limit": "%s", "trials": "%s", "instance_type": "%s", "force": "%s", "numpy_models": "%s", "search": "%s"}' \
+    "$TAG" "$(git -C "$ROOT" rev-parse HEAD)" "$real" "$prepare" "$source" "$limit" "$trials" "$instance_type" "$force" "$numpy" "$search")"
   local execution
   execution="$(aws stepfunctions start-execution --state-machine-arn "$arn" --query executionArn --output text --input "$input")"
   echo "$execution"
-  echo "Pipeline started: data=$source prepare=$prepare trials=$trials numpy_models=$numpy. It trains, writes the report, then emails the alert address and waits for: $0 approve <token>"
+  echo "Pipeline started: data=$source prepare=$prepare trials=$trials numpy_models=$numpy search=$search. It trains, writes the report, then emails the alert address and waits for: $0 approve <token>"
   echo "$execution" > "$STATE/pipeline_execution"
   [ "${WAIT:-}" = 1 ] && cmd_pipeline_wait "$execution"
   return 0

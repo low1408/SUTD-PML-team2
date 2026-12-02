@@ -190,3 +190,24 @@ class NumpyModeTests(unittest.TestCase):
 
         self.assertEqual([_numpy_mode(value) for value in (None, "false", "true", "TRUE", "only", " Only ")],
                          [(False, False), (False, False), (True, False), (True, False), (True, True), (True, True)])
+
+
+class SearchParamTests(unittest.TestCase):
+    def test_the_search_comes_from_the_step_settings_and_defaults_to_random(self):
+        from argparse import Namespace
+
+        from sepsis_warning.adapters.aws import sagemaker_train as st
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            channel = root / "input" / "data" / "data"
+            channel.mkdir(parents=True)
+            (channel / "combined.parquet").write_bytes(b"x")
+            (channel / "splits.csv").write_text("x")
+            config = root / "input" / "config"
+            config.mkdir(parents=True)
+            for params, expected in (({}, "random"), ({"search": "optuna"}, "optuna"), ({"search": " Optuna "}, "optuna")):
+                (config / "hyperparameters.json").write_text(json.dumps(params))
+                args = st.build_args(root)
+                self.assertIsInstance(args, Namespace)
+                self.assertEqual(args.search, expected)
