@@ -14,6 +14,7 @@ from sepsis_warning.lifecycle.tracking import (
     LOGGABLE_ARTIFACTS,
     MONITORING_EXPERIMENT,
     NEVER_LOGGED,
+    RESOURCES_EXPERIMENT,
     SELECTION_EXPERIMENT,
     SELECTION_REPORT_FILES,
     TUNING_EXPERIMENT,
@@ -295,7 +296,7 @@ class LineageTests(unittest.TestCase):
 
         self.assertEqual(EVALUATION_EXPERIMENT, EVALUATION_EXPERIMENT_NAME)
         self.assertEqual(set(EXPERIMENT_DESCRIPTIONS), {TUNING_EXPERIMENT, SELECTION_EXPERIMENT, EVALUATION_EXPERIMENT_NAME,
-                                                        MONITORING_EXPERIMENT})
+                                                        MONITORING_EXPERIMENT, RESOURCES_EXPERIMENT})
 
 
 @unittest.skipUnless(HAVE_MLFLOW, "needs the tracking extra")

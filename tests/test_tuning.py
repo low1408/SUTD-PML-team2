@@ -208,7 +208,9 @@ class SearchTests(unittest.TestCase):
             for word in ("validation", "calibration", "internal_test", "external_test"):
                 self.assertNotIn(word, keys)
         names = {a.path for a in client.list_artifacts(parent)}
-        self.assertEqual(names, set(__import__("sepsis_warning.lifecycle.tracking", fromlist=["x"]).TUNING_ARTIFACTS))
+        # The three aggregate files, and the trial table the UI shows (tables/tuning_results.json).
+        self.assertEqual(names, set(__import__("sepsis_warning.lifecycle.tracking", fromlist=["x"]).TUNING_ARTIFACTS) | {"tables"})
+        self.assertEqual([a.path for a in client.list_artifacts(parent, "tables")], ["tables/tuning_results.json"])
 
 
 if __name__ == "__main__":

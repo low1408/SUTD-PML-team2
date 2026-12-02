@@ -123,6 +123,9 @@ class EcsPipelineTests(unittest.TestCase):
         self.assertIn('"numpy_models": "%s"', text)        # the start-execution input always carries the key
         self.assertIn('INCLUDE_NUMPY_MODELS:-false}"', text)
         self.assertIn("true|false|only", text)
+        self.assertIn('"search": "%s"', text)
+        self.assertIn("random|optuna", text)
+        self.assertEqual(env_of(machine()["States"]["Tune"])["HP_search"], "$.search")      # only Tune searches
 
     def test_train_has_room_for_the_four_models_in_a_row(self):
         # The four candidates train one after another on the full data; 3600 s stopped a real run during the last model.

@@ -110,6 +110,8 @@ def main():
                              help="Also fit the hand-written NumPy models as candidates (slower)")
         command.add_argument("--numpy-models-only", action="store_true",
                              help="Fit only the hand-written NumPy models (and the constant-prior reference)")
+        command.add_argument("--no-system-metrics", dest="system_metrics", action="store_false",
+                             help="With --mlflow-uri: do not sample CPU and memory (MLflow system metrics) during training")
         command.add_argument("--skip-data-checks", action="store_true",
                              help="Do not run the schema checks on a Parquet table before training")
         command.add_argument("--importance-repeats", type=int, default=3,
@@ -132,6 +134,11 @@ def main():
                       help="Also tune the hand-written NumPy models that have a search space (slower)")
     tune.add_argument("--numpy-models-only", action="store_true",
                       help="Tune only the hand-written NumPy models that have a search space")
+    tune.add_argument("--no-system-metrics", dest="system_metrics", action="store_false",
+                      help="With --mlflow-uri: do not sample CPU and memory (MLflow system metrics) during the search")
+    tune.add_argument("--search", choices=["random", "optuna"], default="random",
+                      help="random: sampled configurations (default). optuna: TPE sampling with median pruning of poor "
+                           "trials, same budget, folds and score (needs the tuning extra)")
     tune.add_argument("--models-config", type=Path, default=None, help="Reference settings (default: models.toml)")
     tune.add_argument("--space-config", type=Path, default=None, help="Search space (default: tuning_space.toml)")
     tune.add_argument("--mlflow-uri", default=None,

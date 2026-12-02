@@ -9,6 +9,7 @@
 # (train/tune --include-numpy-models or --numpy-models-only). They are slower, so numpy_gradient_boosting stops at
 # max_iter 200, and numpy_random_forest takes max_features "sqrt" or 83 columns (about 0.3 of the 276) because it has no
 # fractional setting.
+# The same lists are the categorical choices of `tune --search optuna` (see training/optuna_search.py for that rule).
 # The SHA-256 of this file is recorded in every tuning result.
 
 [logistic_regression]

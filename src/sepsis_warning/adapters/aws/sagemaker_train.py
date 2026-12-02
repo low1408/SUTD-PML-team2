@@ -92,6 +92,8 @@ def build_args(root: Path) -> Namespace:
         models_config=tuned if tuned.is_file() else None,
         include_numpy_models=_numpy_mode(params.get("include_numpy_models"))[0],
         numpy_models_only=_numpy_mode(params.get("include_numpy_models"))[1],
+        system_metrics=_flag(params.get("log_system_metrics", "true")),
+        search=str(params.get("search") or "random").strip().lower(),
         skip_data_checks=_flag(params.get("skip_data_checks", "false")),
         require_gates=_flag(params.get("require_gates", "false")),
         require_real_data=_flag(params.get("require_real_data", "false")),
@@ -366,7 +368,8 @@ def tune_data(root: Path, params: dict, args: Namespace, client=None) -> Path:
             folds=int(params.get("folds", 3)), trials=trials,
             max_stays=int(params["max_stays"]) if params.get("max_stays") else None, models=None, models_config=None,
             space_config=None, mlflow_uri=args.mlflow_uri,
-            include_numpy_models=args.include_numpy_models, numpy_models_only=args.numpy_models_only))
+            include_numpy_models=args.include_numpy_models, numpy_models_only=args.numpy_models_only,
+            system_metrics=args.system_metrics, search=args.search))
     bucket, run_id = params.get("publish_bucket"), params.get("run_id")
     if bucket and run_id:
         print("Uploaded: " + ", ".join(_upload(output, bucket, f"tuning/{run_id}", client=client)), flush=True)
