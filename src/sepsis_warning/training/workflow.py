@@ -146,7 +146,8 @@ def run_experiment(args):
     calibration_curves = {}
     validation_scores = {}
     threshold_sweeps = {}   # per candidate: one aggregate row per threshold, from the evaluations tune_threshold already makes
-    candidates = candidate_models(args.seed, model_config, getattr(args, "include_numpy_models", False))
+    candidates = candidate_models(args.seed, model_config, getattr(args, "include_numpy_models", False),
+                                  getattr(args, "numpy_models_only", False))
     for name, estimator in candidates.items():
         print(f"Training {name}...", flush=True)
         started = time.perf_counter()
@@ -280,6 +281,8 @@ def run_tune(args):
     results, summary, tuned = tuning.run_search(
         cohorts["train"], models_config=models_config, space=space, window=args.window, folds=args.folds,
         trials=args.trials, seed=args.seed, max_stays=args.max_stays, only=args.models,
+        include_numpy=getattr(args, "include_numpy_models", False) or getattr(args, "numpy_models_only", False),
+        numpy_only=getattr(args, "numpy_models_only", False),
         progress=lambda message: print(message, flush=True),
     )
     data_note = "synthetic_fixture" if synthetic else "physionet"

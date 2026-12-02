@@ -36,9 +36,9 @@ on:
         options: [status, train, release, reject, stop-run, collect-results]
         default: status
       train_options:
-        description: "[train] Which models and data. The default reuses the data already prepared in S3 and trains the four standard models. all models also fits the three hand-written NumPy models (slower; each model's fit time is recorded for comparison)."
+        description: "[train] Which models and data. default = the four standard models on the data already prepared in S3. all models = also tunes and fits the three hand-written NumPy models (slower; fit times are recorded). numpy models only = just the NumPy models and the constant-prior reference."
         type: choice
-        options: [default, all models, prepare data again, all models and prepare data again]
+        options: [default, all models, numpy models only, prepare data again, all models and prepare data again, numpy models only and prepare data again]
         default: default
       release_model_version:
         description: "[release] MODEL VERSION you reviewed in MLflow: a whole number such as 2 (not the run id)"
@@ -161,7 +161,7 @@ jobs:
           OPTIONS: ${{ inputs.train_options }}
         run: |
           case "$OPTIONS" in *"prepare data again"*) export FORCE_PREPARE=true ;; esac
-          case "$OPTIONS" in "all models"*) export INCLUDE_NUMPY_MODELS=true ;; esac
+          case "$OPTIONS" in "all models"*) export INCLUDE_NUMPY_MODELS=true ;; "numpy models only"*) export INCLUDE_NUMPY_MODELS=only ;; esac
           bash scripts/aws_deploy.sh retrain
 
       - name: Show the run that started

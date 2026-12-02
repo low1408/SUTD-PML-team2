@@ -44,7 +44,7 @@ from sklearn.model_selection import StratifiedGroupKFold
 from threadpoolctl import threadpool_limits
 
 from ..features import META, feature_table
-from ..models.factory import BUILDERS, load_model_config
+from ..models.factory import BUILDERS, candidate_names, load_model_config
 
 DEFAULT_SPACE = Path(__file__).with_name("tuning_space.toml")
 SELECTION_METRIC = "cv_ap_mean"
@@ -130,7 +130,8 @@ def cross_validate(builder_kind: str, params: dict, table: pd.DataFrame, columns
 
 def run_search(train_patients, *, models_config: dict | None = None, space: dict | None = None,
                window: int = 6, folds: int = 3, trials: int = 12, seed: int = 42, max_stays: int | None = None,
-               only: list[str] | None = None, progress=print) -> tuple[pd.DataFrame, dict, dict]:
+               only: list[str] | None = None, include_numpy: bool = False, numpy_only: bool = False,
+               progress=print) -> tuple[pd.DataFrame, dict, dict]:
     """Search every tunable model. Returns (results table, best-per-model summary, tuned models config).
 
     ``train_patients`` must be the training cohort and nothing else.
@@ -149,7 +150,9 @@ def run_search(train_patients, *, models_config: dict | None = None, space: dict
     columns = [name for name in table if name not in META]
     fold_indexes = grouped_folds(table, folds, seed)
 
-    tunable = [name for name in models_config if name in space and (only is None or name in only)]
+    # Only candidates are tuned: a disabled NumPy model is searched only when the run will also train it.
+    pool = candidate_names(models_config, include_numpy, numpy_only)
+    tunable = [name for name in pool if name in space and (only is None or name in only)]
     if not tunable:
         raise ValueError("no model in the config has a search space; check --models and the space file")
     rows, best = [], {}

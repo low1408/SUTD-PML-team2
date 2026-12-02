@@ -616,9 +616,10 @@ cmd_pipeline() {
   # FORCE_PREPARE=true prepares the data again even though the stored data has the same settings: the skip only compares the
   # source, the limit and the seed, so a change to the preparation code needs this.
   local force=false; [ "${FORCE_PREPARE:-}" = true ] && force=true
-  # INCLUDE_NUMPY_MODELS=true also fits the three hand-written NumPy models as candidates (the step is slower; every candidate's fit
-  # time is recorded in candidate_details.json and in MLflow).
-  local numpy=false; [ "${INCLUDE_NUMPY_MODELS:-}" = true ] && numpy=true
+  # INCLUDE_NUMPY_MODELS=true also tunes and fits the hand-written NumPy models as candidates; =only trains just the NumPy models
+  # (and the constant-prior reference). Slower; every candidate's fit time is in candidate_details.json and in MLflow.
+  local numpy="${INCLUDE_NUMPY_MODELS:-false}"
+  case "$numpy" in true|false|only) ;; *) fail "INCLUDE_NUMPY_MODELS must be false, true or only" ;; esac
   input="$(printf '{"image_tag": "training-%s", "git_commit": "%s", "require_real_data": "%s", "prepare": "%s", "data_source": "%s", "limit": "%s", "trials": "%s", "instance_type": "%s", "force": "%s", "numpy_models": "%s"}' \
     "$TAG" "$(git -C "$ROOT" rev-parse HEAD)" "$real" "$prepare" "$source" "$limit" "$trials" "$instance_type" "$force" "$numpy")"
   local execution
