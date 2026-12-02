@@ -1,0 +1,185 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Stable DNS names for the MLflow and Evidently services on ECS. A Fargate task gets a new public IP every time it
+  starts, so an EventBridge rule runs a small Lambda on each service task's start: it reads the task's public IP and
+  upserts an A record (mlflow.<suffix>, evidently.<suffix>) in your Route 53 hosted zone. When the last task of a
+  service has stopped (scale-to-zero) the record is deleted, so no name keeps pointing at an address AWS may give to
+  someone else. Only created when a hosted zone is given; the security groups still decide who can connect.
+
+Parameters:
+  EnvironmentName:
+    Type: String
+  ClusterArn:
+    Type: String
+  HostedZoneId:
+    Type: String
+    Description: Route 53 hosted zone (for example Z0123456789ABCDEFGHIJ) that holds the DnsSuffix. Your own zone; this stack never creates one.
+  DnsSuffix:
+    Type: String
+    AllowedPattern: "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$"
+    Description: Domain the names live under, inside that hosted zone, for example sepsis-dev.example.com.
+  LogRetentionDays:
+    Type: Number
+    Default: 14
+    AllowedValues: [1, 3, 5, 7, 14, 30, 60, 90, 180, 365]
+
+Resources:
+  UpdaterLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: !Ref LogRetentionDays
+
+  UpdaterRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: Keeps the MLflow and Evidently DNS names in step with the running ECS tasks.
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: dns-updater
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: WriteLogs
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt UpdaterLogGroup.Arn
+              - Sid: ReadTheTaskAddress
+                Effect: Allow
+                Action: ec2:DescribeNetworkInterfaces      # this call has no resource-level permissions
+                Resource: "*"
+              - Sid: ListRunningTasksOfThisCluster
+                Effect: Allow
+                Action: ecs:ListTasks
+                Resource: "*"
+                Condition:
+                  ArnEquals:
+                    ecs:cluster: !Ref ClusterArn
+              - Sid: ChangeRecordsInThisZoneOnly
+                Effect: Allow
+                Action: [route53:ChangeResourceRecordSets, route53:ListResourceRecordSets]
+                Resource: !Sub "arn:${AWS::Partition}:route53:::hostedzone/${HostedZoneId}"
+      Tags:
+        - Key: Project
+          Value: sepsis-warning-research
+
+  Updater:
+    Type: AWS::Lambda::Function
+    Properties:
+      Description: Points mlflow.<suffix> and evidently.<suffix> at the public IP of the running ECS task.
+      Runtime: python3.12
+      Handler: index.handler
+      Timeout: 30
+      MemorySize: 128
+      Role: !GetAtt UpdaterRole.Arn
+      LoggingConfig:
+        LogGroup: !Ref UpdaterLogGroup
+      Environment:
+        Variables:
+          ZONE_ID: !Ref HostedZoneId
+          DNS_SUFFIX: !Ref DnsSuffix
+          CLUSTER_ARN: !Ref ClusterArn
+          LABELS: !Sub '{"service:${EnvironmentName}-mlflow": "mlflow", "service:${EnvironmentName}-evidently-ui": "evidently"}'
+      Code:
+        ZipFile: |
+          import json
+          import os
+
+          import boto3
+
+          ROUTE53 = boto3.client("route53")
+          EC2 = boto3.client("ec2")
+          ECS = boto3.client("ecs")
+          ZONE = os.environ["ZONE_ID"]
+          SUFFIX = os.environ["DNS_SUFFIX"].strip(".")
+          CLUSTER = os.environ["CLUSTER_ARN"]
+          LABELS = json.loads(os.environ["LABELS"])
+
+
+          def public_ip(detail):
+              for attachment in detail.get("attachments", []):
+                  for item in attachment.get("details", []):
+                      if item.get("name") == "networkInterfaceId":
+                          found = EC2.describe_network_interfaces(NetworkInterfaceIds=[item["value"]])["NetworkInterfaces"]
+                          address = (found[0].get("Association") or {}).get("PublicIp") if found else None
+                          if address:
+                              return address
+              return None
+
+
+          def current_record(name):
+              found = ROUTE53.list_resource_record_sets(
+                  HostedZoneId=ZONE, StartRecordName=name, StartRecordType="A", MaxItems="1")["ResourceRecordSets"]
+              if found and found[0]["Name"].rstrip(".") == name and found[0]["Type"] == "A":
+                  return found[0]
+              return None
+
+
+          def change(action, record):
+              ROUTE53.change_resource_record_sets(
+                  HostedZoneId=ZONE, ChangeBatch={"Comment": "ECS task address", "Changes": [{"Action": action, "ResourceRecordSet": record}]})
+
+
+          def handler(event, context):
+              detail = event["detail"]
+              label = LABELS.get(detail.get("group"))
+              if label is None or detail.get("clusterArn") != CLUSTER:
+                  return {"skipped": detail.get("group")}
+              name = f"{label}.{SUFFIX}"
+              if detail.get("lastStatus") == "RUNNING":
+                  address = public_ip(detail)
+                  if address is None:
+                      raise RuntimeError("the task has no public IP yet")     # EventBridge retries the invocation
+                  change("UPSERT", {"Name": name, "Type": "A", "TTL": 30, "ResourceRecords": [{"Value": address}]})
+                  return {"set": name, "ip": address}
+              # The task stopped: remove the name only when no other task of the service is running (a deployment starts the
+              # new task before the old one stops), so a name never points at an address that may go to someone else.
+              service = detail["group"].split(":", 1)[1]
+              if ECS.list_tasks(cluster=CLUSTER, serviceName=service, desiredStatus="RUNNING")["taskArns"]:
+                  return {"kept": name}
+              record = current_record(name)
+              if record is not None:
+                  change("DELETE", record)
+              return {"removed": name}
+      Tags:
+        - Key: Project
+          Value: sepsis-warning-research
+
+  TaskStateRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Description: A service task of MLflow or Evidently reached RUNNING or STOPPED.
+      EventPattern:
+        source: [aws.ecs]
+        detail-type: [ECS Task State Change]
+        detail:
+          clusterArn: [!Ref ClusterArn]
+          group:
+            - !Sub "service:${EnvironmentName}-mlflow"
+            - !Sub "service:${EnvironmentName}-evidently-ui"
+          lastStatus: [RUNNING, STOPPED]
+      State: ENABLED
+      Targets:
+        - Id: updater
+          Arn: !GetAtt Updater.Arn
+
+  RulePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref Updater
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt TaskStateRule.Arn
+
+Outputs:
+  MlflowDnsName:
+    Description: Stable name of the MLflow server while it runs (http, port 5000).
+    Value: !Sub "mlflow.${DnsSuffix}"
+  EvidentlyDnsName:
+    Description: Stable name of the Evidently UI while it runs (http, port 8000).
+    Value: !Sub "evidently.${DnsSuffix}"

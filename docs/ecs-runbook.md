@@ -82,6 +82,42 @@ RDS also rotates the database password every 7 days and the MLflow server reads 
   "Prevent self-review") are the human approval. The next step refuses a model that was never promoted before it scores
   the test splits.
 
+## A stable name for MLflow and Evidently (optional)
+
+A Fargate task gets a new public IP every time it starts, so the address you open changes after each `scale-up`. If you own a
+Route 53 hosted zone, the stack can keep two names pointed at the running tasks:
+
+| Name | Service | Port |
+|---|---|---|
+| `mlflow.<suffix>` | MLflow server | 5000 |
+| `evidently.<suffix>` | Evidently UI | 8000 |
+
+To switch it on, set two values in the params file (`infra/params/<env>.json`) and run workflow **2** `deploy`:
+
+```json
+"ToolsHostedZoneId": "Z0123456789ABCDEFGHIJ",
+"ToolsDnsSuffix": "sepsis-dev.example.com"
+```
+
+The suffix must be a domain inside that zone. The stack never creates a zone or a domain; leave both values out and it creates nothing.
+
+How it works: an EventBridge rule runs a small Lambda (`tools-dns.yaml`) whenever an MLflow or Evidently task reaches `RUNNING`. The
+Lambda reads the task's public IP and upserts the A record (TTL 30 s). When the last task of a service has stopped (`scale-to-zero`),
+the record is deleted, so no name keeps pointing at an address that AWS may give to someone else. During a deployment the old task's
+stop leaves the name alone while the new task runs. The Lambda can change records in that one zone only.
+
+What it does not change: the security groups still decide who can connect, so `tools_my_address` is still needed, and the names are
+plain `http`. On a laptop, set the name once:
+
+```bash
+export MLFLOW_TRACKING_URI=http://mlflow.sepsis-dev.example.com:5000
+export SEPSIS_MLFLOW_HOSTS=mlflow.sepsis-dev.example.com
+```
+
+Cost: the hosted zone (about $0.50 a month) if you do not already have one; the Lambda and the rule are free at this volume. Inside the
+VPC the tasks keep using the Cloud Map name `mlflow.<env>.local`, which needs none of this. If a name does not resolve right after a
+start, wait a minute (the Lambda is retried when the task has no public IP yet) and check its log group in CloudWatch.
+
 ## How long a deploy takes, and why
 
 | Part | Typical time | Why |

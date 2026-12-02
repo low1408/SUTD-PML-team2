@@ -129,6 +129,16 @@ Parameters:
       Master switch for everything SageMaker. false removes the training role, the SageMaker permissions and the MLflow
       App, and no script calls a SageMaker API; use it while the account has no SageMaker access (TrainingBackend and
       MlflowBackend must then be ecs). Set true once access is approved.
+  ToolsHostedZoneId:
+    Type: String
+    Default: ""
+    Description: >-
+      Optional. A Route 53 hosted zone you own. With ToolsDnsSuffix it gives MLflow and Evidently stable names
+      (mlflow.<suffix>, evidently.<suffix>) that follow the tasks' changing public IPs. Empty = no DNS (open them by IP).
+  ToolsDnsSuffix:
+    Type: String
+    Default: ""
+    Description: Domain inside that hosted zone for the names, for example sepsis-dev.example.com. Needed when ToolsHostedZoneId is set.
   MlflowBackend:
     Type: String
     Default: sagemaker
@@ -230,6 +240,11 @@ Parameters:
     Description: Email recipient required to create the optional budget.
 
 Rules:
+  ToolsDnsNeedsASuffix:
+    RuleCondition: !Not [!Equals [!Ref ToolsHostedZoneId, ""]]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref ToolsDnsSuffix, ""]]
+        AssertDescription: ToolsHostedZoneId needs ToolsDnsSuffix, the domain inside that zone for the MLflow and Evidently names.
   SageMakerBackendsNeedSageMaker:
     RuleCondition: !Or
       - !Equals [!Ref TrainingBackend, sagemaker]
@@ -322,6 +337,9 @@ Conditions:
     - !Condition CreatePipeline
     - !Equals [!Ref TrainingBackend, ecs]
   UseEcsMlflow: !Equals [!Ref MlflowBackend, ecs]
+  UseToolsDns: !And
+    - !Condition NeedsEcsPlatform
+    - !Not [!Equals [!Ref ToolsHostedZoneId, ""]]
   UseEvidently: !And
     - !Condition NeedsEcsPlatform
     - !Equals [!Ref EnableEvidently, "true"]
@@ -452,6 +470,21 @@ Resources:
         ArtifactKeyArn: !GetAtt Artifacts.Outputs.ArtifactKeyArn
         ToolsRepositoryArn: !GetAtt Artifacts.Outputs.ToolsRepositoryArn
         ToolsImageUri: !Ref ToolsImageUri
+      Tags:
+        - Key: Project
+          Value: sepsis-warning-research
+
+  # Only with ToolsHostedZoneId: stable DNS names for the MLflow and Evidently services (see docs/ecs-runbook.md).
+  ToolsDns:
+    Type: AWS::CloudFormation::Stack
+    Condition: UseToolsDns
+    Properties:
+      TemplateURL: tools-dns.yaml
+      Parameters:
+        EnvironmentName: !Ref EnvironmentName
+        ClusterArn: !GetAtt EcsPlatform.Outputs.ClusterArn
+        HostedZoneId: !Ref ToolsHostedZoneId
+        DnsSuffix: !Ref ToolsDnsSuffix
       Tags:
         - Key: Project
           Value: sepsis-warning-research
@@ -602,6 +635,14 @@ Resources:
           Value: sepsis-warning-research
 
 Outputs:
+  MlflowDnsName:
+    Condition: UseToolsDns
+    Description: Stable name of the MLflow server while it runs (http, port 5000). Add it to SEPSIS_MLFLOW_HOSTS on a laptop.
+    Value: !GetAtt ToolsDns.Outputs.MlflowDnsName
+  EvidentlyDnsName:
+    Condition: UseToolsDns
+    Description: Stable name of the Evidently UI while it runs (http, port 8000).
+    Value: !GetAtt ToolsDns.Outputs.EvidentlyDnsName
   LiveAliasArn:
     Condition: UseLambda
     Description: The live alias of the scoring function. `aws_deploy.sh serve` reads it to check the alias serves the model just published.
