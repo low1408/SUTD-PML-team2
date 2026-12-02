@@ -32,6 +32,7 @@ On failure the reason goes to ``/opt/ml/output/failure``, which SageMaker
 shows as the job's failure reason. ``SM_ROOT`` overrides ``/opt/ml`` for tests.
 """
 
+import contextlib
 import json
 import os
 import shutil
@@ -400,38 +401,64 @@ def write_run_report(root: Path, params: dict, args: Namespace, client=None) -> 
         return []
 
 
+# What a step's trace may record about it: names and settings, never the environment, the data or a person.
+TRACE_INPUTS = ("mode", "run_id", "data_source", "limit", "force", "trials", "folds", "search", "include_numpy_models", "seed",
+                "git_commit")
+
+
+def _step_span(params: dict, mode: str):
+    """One MLflow trace span around the step, when ``HP_tracing`` is on (the default) and the step has a tracking address.
+
+    The address is the one the step already uses for its runs (the ECS task's internal MLflow name), so no new network path
+    is opened. Tracing problems are printed and ignored; an error in the step is recorded on the span and still raised.
+    """
+    uri = params.get("mlflow_tracking_uri")
+    if not uri or not _flag(params.get("tracing", "true")):
+        return contextlib.nullcontext()
+    from ...lifecycle import tracing
+
+    os.environ["MLFLOW_TRACKING_URI"] = uri
+    tracing.setup_tracing()
+    return tracing.command_span(f"pipeline-step {mode}", {key: str(params[key]) for key in TRACE_INPUTS if key in params})
+
+
+def _run_mode(root: Path, params: dict, mode: str) -> int:
+    from ...lifecycle.tracking import check_tracking_uri, require_mlflow
+    from ...training.workflow import run_experiment
+
+    if mode == "prepare":  # needs no input data: it makes it
+        prepare_data(root, params)
+        return 0
+    if mode == "promote":  # works on the registry only
+        promote_model(root, params)
+        return 0
+    args = build_args(root)
+    if args.mlflow_uri:
+        check_tracking_uri(args.mlflow_uri)
+        require_mlflow()
+    if mode == "monitor_reference":
+        monitor_reference(root, params, args)
+        return 0
+    if mode == "evaluate_publish":
+        evaluate_and_publish(root, params, args)
+        return 0
+    if mode == "tune":
+        tune_data(root, params, args)
+        return 0
+    print(f"Training on {args.data} (seed {args.seed}); outputs to {args.output}", flush=True)
+    run_experiment(args)
+    if _flag(params.get("report", "true")):
+        write_run_report(root, params, args)
+    return 0
+
+
 def main(argv=None) -> int:
     root = _root()
     try:
-        from ...lifecycle.tracking import check_tracking_uri, require_mlflow
-        from ...training.workflow import run_experiment
-
         params = _params(root)
         mode = params.get("mode", "train")
-        if mode == "prepare":  # needs no input data: it makes it
-            prepare_data(root, params)
-            return 0
-        if mode == "promote":  # works on the registry only
-            promote_model(root, params)
-            return 0
-        args = build_args(root)
-        if args.mlflow_uri:
-            check_tracking_uri(args.mlflow_uri)
-            require_mlflow()
-        if mode == "monitor_reference":
-            monitor_reference(root, params, args)
-            return 0
-        if mode == "evaluate_publish":
-            evaluate_and_publish(root, params, args)
-            return 0
-        if mode == "tune":
-            tune_data(root, params, args)
-            return 0
-        print(f"Training on {args.data} (seed {args.seed}); outputs to {args.output}", flush=True)
-        run_experiment(args)
-        if _flag(params.get("report", "true")):
-            write_run_report(root, params, args)
-        return 0
+        with _step_span(params, mode):
+            return _run_mode(root, params, mode)
     except Exception as error:  # noqa: BLE001 - SageMaker needs the reason in a file
         (root / "output").mkdir(parents=True, exist_ok=True)
         (root / "output" / "failure").write_text(f"{type(error).__name__}: {error}"[:1000], encoding="utf-8")
