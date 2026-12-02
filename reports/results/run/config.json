@@ -3,7 +3,7 @@
   "window_hours": 6,
   "budget": 0.2,
   "cooldown_hours": 6,
-  "data_root": "/tmp/sepsis-ecs-91b00h3k/input/data/data/combined.parquet",
+  "data_root": "/tmp/sepsis-ecs-w0gwem3t/input/data/data/combined.parquet",
   "python": "3.12.16",
   "platform": "Linux-6.1.190-x86_64-with-glibc2.41",
   "packages": {
@@ -301,21 +301,20 @@
       "kind": "sklearn.logistic_regression",
       "complexity": 1,
       "params": {
-        "C": 0.01,
+        "C": 0.3,
         "class_weight": "balanced",
-        "max_iter": 1000,
-        "solver": "liblinear"
+        "solver": "liblinear",
+        "max_iter": 1000
       }
     },
     "random_forest": {
       "kind": "sklearn.random_forest",
       "complexity": 2,
       "params": {
-        "class_weight": "balanced",
+        "n_estimators": 80,
         "max_depth": 8,
-        "max_features": 0.3,
-        "min_samples_leaf": 10,
-        "n_estimators": 100,
+        "min_samples_leaf": 20,
+        "class_weight": "balanced",
         "n_jobs": 2
       }
     },
@@ -323,13 +322,12 @@
       "kind": "sklearn.hist_gradient_boosting",
       "complexity": 3,
       "params": {
-        "class_weight": "balanced",
-        "early_stopping": false,
+        "learning_rate": 0.06,
+        "max_iter": 100,
+        "max_leaf_nodes": 15,
         "l2_regularization": 2.0,
-        "learning_rate": 0.03,
-        "max_iter": 300,
-        "max_leaf_nodes": 7,
-        "min_samples_leaf": 50
+        "class_weight": "balanced",
+        "early_stopping": false
       }
     },
     "numpy_logistic_regression": {
@@ -337,7 +335,7 @@
       "enabled": false,
       "complexity": 1,
       "params": {
-        "C": 0.3,
+        "C": 0.01,
         "class_weight": "balanced"
       }
     },
@@ -346,9 +344,10 @@
       "enabled": false,
       "complexity": 2,
       "params": {
-        "n_estimators": 80,
-        "max_depth": 8,
-        "min_samples_leaf": 20
+        "max_depth": 6,
+        "max_features": 83,
+        "min_samples_leaf": 10,
+        "n_estimators": 60
       }
     },
     "numpy_gradient_boosting": {
@@ -356,12 +355,13 @@
       "enabled": false,
       "complexity": 3,
       "params": {
-        "learning_rate": 0.06,
-        "max_iter": 100,
-        "max_leaf_nodes": 15,
-        "l2_regularization": 2.0
+        "l2_regularization": 2.0,
+        "learning_rate": 0.1,
+        "max_iter": 150,
+        "max_leaf_nodes": 7,
+        "min_samples_leaf": 100
       }
     }
   },
-  "models_config_sha256": "261fe19af590aeb62d708d6ba700663c58c194260a040b5348b75b03b820f653"
+  "models_config_sha256": "a5047aa72444f36398a2757b4c71021fb74a966a72f6c47a725d6006aeb31922"
 }
