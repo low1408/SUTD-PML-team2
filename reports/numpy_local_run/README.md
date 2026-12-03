@@ -2,13 +2,14 @@
 
 Aggregate results of training the three hand-written NumPy models (PR #68) on the
 real PhysioNet data, on a Windows laptop on 1 Dec 2026, at commit `369a8d9`. The
-summary is in the [main README](../../README.md#local-run-numpy-models-on-the-real-data-validation-only).
+summary is in the [main README](../../README.md#real-data-results-tuned-aws-v6-run-and-untuned-local-numpy-run).
 The test splits were not scored.
 
 NumPy gradient boosting was selected: validation utility 0.398 at 0.185 false alerts
-per non-septic patient-day. The team's tuned scikit-learn models are in
-[`reports/results/`](../results/); they used tuned settings and these used the
-untuned defaults in `models.toml`, so the two are not like-for-like.
+per non-septic patient-day. The team's tuned AWS v6 NumPy run (`numpy_random_forest`
+selected, validation utility 0.381) is in [`reports/results/`](../results/); that run
+used tuned settings (`--numpy-models-only --trials 6 --folds 3`) whereas this local run
+used the untuned defaults in `models.toml`.
 
 ## What is here
 

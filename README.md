@@ -61,40 +61,48 @@ not evidence of model performance.
 The command-line interface is [`src/sepsis_warning/cli.py`](src/sepsis_warning/cli.py);
 run `python -m sepsis_warning --help` for the current command list.
 
-## Local run: NumPy models on the real data (validation only)
+## Real-data results: tuned AWS v6 run and untuned local NumPy run
 
-On 1 Dec 2026, the three hand-written NumPy models (PR #68) were trained locally
-on the real PhysioNet data at commit `369a8d9`. NumPy gradient boosting was
-selected, with validation utility 0.398 against 0.379 for the team's selected
-scikit-learn random forest. The test splits were not scored.
+Two committed aggregate result sets are stored in this repository:
+
+- **AWS pipeline run `394b9228` (model version 6, 2 Dec 2026, tuned NumPy models):** in
+  [`reports/results/`](reports/results/PROVENANCE.md) (validation) and
+  [`reports/results_test/evaluation_metrics.json`](reports/results_test/evaluation_metrics.json) (frozen internal and
+  Hospital B test splits). Tuned with `--numpy-models-only --trials 6 --folds 3`. `numpy_random_forest` was selected
+  (threshold 0.05, 6 h cooldown): validation utility 0.381, internal test utility 0.351 (early recall 53.9%, FA/day
+  0.145), Hospital B external test utility 0.174 (early recall 35.4%, FA/day 0.084, AUROC 0.780, AP 0.059).
+- **Local untuned NumPy run (1 Dec 2026, validation only):** in
+  [`reports/numpy_local_run/`](reports/numpy_local_run/README.md), trained at commit `369a8d9` using the untuned
+  defaults in `models.toml`. `numpy_gradient_boosting` was selected on validation (utility 0.398). The test splits were
+  not scored.
 
 | Model (hospital A validation, 3,051 stays) | Utility (95% CI) | AUROC | Avg. precision | False alerts / non-septic patient-day | Septic stays warned early |
 |---|---:|---:|---:|---:|---:|
-| **NumPy gradient boosting (selected)** | **0.398 (0.351-0.443)** | **0.831** | **0.139** | **0.185** | **57.8%** |
-| NumPy random forest | 0.334 (0.281-0.381) | 0.818 | 0.116 | 0.140 | 51.6% |
-| NumPy logistic regression | 0.250 (0.210-0.296) | 0.795 | 0.105 | 0.151 | 47.1% |
+| **AWS v6: NumPy random forest, tuned (selected)** | **0.381 (0.331-0.429)** | **0.820** | **0.122** | **0.147** | **57.4%** |
+| AWS v6: NumPy gradient boosting, tuned | 0.375 (0.324-0.421) | 0.830 | 0.135 | 0.147 | 52.9% |
+| AWS v6: NumPy logistic regression, tuned | 0.250 (0.210-0.295) | 0.796 | 0.105 | 0.149 | 47.1% |
+| *Local untuned: NumPy gradient boosting (selected)* | *0.398 (0.351-0.443)* | *0.831* | *0.139* | *0.185* | *57.8%* |
+| *Local untuned: NumPy random forest* | *0.334 (0.281-0.381)* | *0.818* | *0.116* | *0.140* | *51.6%* |
+| *Local untuned: NumPy logistic regression* | *0.250 (0.210-0.296)* | *0.795* | *0.105* | *0.151* | *47.1%* |
 | Constant prior | 0.000 | 0.500 | 0.022 | 0.000 | 0% |
-| *Team: scikit-learn random forest, tuned (selected)* | *0.379 (0.331-0.436)* | *0.817* | *0.121* | *0.177* | *56.1%* |
-| *Team: scikit-learn gradient boosting, tuned* | *0.383 (0.329-0.439)* | *0.832* | *0.145* | *0.169* | *56.1%* |
 
-- **Not like-for-like:** the scikit-learn rows use the tuned settings from the
-  AWS run; the NumPy rows use the untuned defaults in `models.toml`.
-- **Overlapping intervals:** NumPy gradient boosting's interval overlaps both
-  tuned scikit-learn models, so the gap may be noise.
-- **Open question:** tune NumPy gradient boosting the same way and compare again
-  before deciding anything.
+- **Overlapping intervals:** the validation utility intervals of tuned `numpy_random_forest` (0.331-0.429), tuned
+  `numpy_gradient_boosting` (0.324-0.421), and untuned `numpy_gradient_boosting` (0.351-0.443) all overlap.
+- **Note on intervals:** utility intervals above are from each run's `selection_metrics.json`; `metrics_table.md`
+  reports slightly different intervals from `model-report`'s own 200 stay-bootstrap draws.
 
-Full aggregate results (metrics with precision, recall and F1, PR and calibration
-curves, a bias audit by sex and age, feature importance, and the run config) are in
-[`reports/numpy_local_run/`](reports/numpy_local_run/README.md). To repeat it, run
-`prepare`, `split` and:
+Full aggregate results (metrics with accuracy, precision, recall and F1, PR and calibration curves, a bias audit by sex
+and age, feature importance, and run configs) are in [`reports/results/`](reports/results/PROVENANCE.md) (AWS v6) and
+[`reports/numpy_local_run/`](reports/numpy_local_run/README.md) (local untuned). To repeat the local untuned run, follow
+the [real-data workflow](docs/testing/real-data.md) to prepare and split the data (install `.[tracking]` if using
+`--mlflow-uri`), then run:
 
 ```bash
 python -m sepsis_warning train --data data/physionet/combined.parquet --output artifacts/train_numpy \
   --mlflow-uri sqlite:///artifacts/mlflow.db --models-config reports/numpy_local_run/run/models_numpy_only.toml
 ```
 
-The run takes about 27 minutes on one CPU. Each NumPy model runs single-threaded
+The local run takes about 27 minutes on one CPU. Each NumPy model runs single-threaded
 and the models fit one after another.
 
 ## Data and result safety
