@@ -6,9 +6,9 @@ Collected by the `collect-results` workflow from the private artifact bucket. Ag
 |---|---|
 | Pipeline run | `c25799fb-3dc2-4b0d-84e3-3c496083da98` |
 | Model version | 9 |
-| Collected | 2026-12-03 11:16 UTC |
+| Collected | 2026-12-03 11:19 UTC |
 | Commit | 9d43e6e809e9f0d5f42bc71365c758719d5f88d3 |
-| Workflow run | https://github.com/leothelucifer/SUTD-PML-team2/actions/runs/47093917146 |
+| Workflow run | https://github.com/leothelucifer/SUTD-PML-team2/actions/runs/47094193331 |
 | Approved by | `arn:aws:sts::<aws-account>:assumed-role/sepsis-dev-EcsPlatform-139JU3M93UX-ApproverTaskRole-BzYRn4YD1v8N/a7b67f8b7ed94abda80c804bbcf42edc` |
 | Reviewed by | `leothelucifer` |
 | Frozen evaluation at | `2026-12-03T10:17:57+00:00` |
