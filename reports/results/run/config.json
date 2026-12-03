@@ -3,7 +3,7 @@
   "window_hours": 6,
   "budget": 0.2,
   "cooldown_hours": 6,
-  "data_root": "/tmp/sepsis-ecs-w0gwem3t/input/data/data/combined.parquet",
+  "data_root": "/tmp/sepsis-ecs-h4f7w8sj/input/data/data/combined.parquet",
   "python": "3.12.16",
   "platform": "Linux-6.1.190-x86_64-with-glibc2.41",
   "packages": {
@@ -344,10 +344,10 @@
       "enabled": false,
       "complexity": 2,
       "params": {
-        "max_depth": 6,
+        "max_depth": 8,
         "max_features": 83,
-        "min_samples_leaf": 10,
-        "n_estimators": 60
+        "min_samples_leaf": 40,
+        "n_estimators": 100
       }
     },
     "numpy_gradient_boosting": {
@@ -356,12 +356,12 @@
       "complexity": 3,
       "params": {
         "l2_regularization": 2.0,
-        "learning_rate": 0.1,
-        "max_iter": 150,
+        "learning_rate": 0.03,
+        "max_iter": 200,
         "max_leaf_nodes": 7,
-        "min_samples_leaf": 100
+        "min_samples_leaf": 50
       }
     }
   },
-  "models_config_sha256": "a5047aa72444f36398a2757b4c71021fb74a966a72f6c47a725d6006aeb31922"
+  "models_config_sha256": "3eac76a759d656173055d87a7cfad222e653ba0ff478c148d25d31674323e0c4"
 }
