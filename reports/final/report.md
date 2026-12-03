@@ -11,7 +11,7 @@ evidence listed under it. Do not paste numbers that were not produced by the com
 We warn ICU teams early that a patient is likely to develop sepsis, using hourly vital signs and labs from the
 PhysioNet/CinC 2019 challenge. A hand-written NumPy random forest (`numpy_random_forest`, 276 causal features per hour,
 Platt-calibrated, threshold 0.05, 6 h cooldown) was tuned and chosen on a validation split by the one-standard-error
-rule in the AWS pipeline (model version 6), and scored once on a frozen internal test split and on a second hospital.
+rule in the AWS pipeline (model version 9, run `c25799fb`), and scored once on a frozen internal test split and on a second hospital.
 
 At the budget of 0.2 false alerts per non-septic patient-day, validation utility is 0.381 (95% interval 0.331 to 0.429;
 0.329 to 0.435 in `metrics_table.md`) against 0.018 for the SIRS rule held to the same budget; early-detection recall is
@@ -20,7 +20,8 @@ On the internal test split utility is 0.351 (hourly precision 0.126, recall 0.43
 hospital B (20,000 stays) it is 0.174 against -0.014 for SIRS, with 0.084 false alerts per non-septic patient-day, so
 the budget held (hourly precision 0.083, recall 0.242, F1 0.123). Performance drops across hospitals (early recall 35.4%
 at B). Main limitation: retrospective data, a benchmark label that is not clinical truth, and low precision at this
-prevalence (average precision 0.059 at B).
+prevalence (average precision 0.059 at B), and heavy reliance on hours since ICU admission (59.6% of the model's
+average precision).
 
 TODO (leo): re-read and tighten this summary once the remaining sections are filled.
 
@@ -59,6 +60,10 @@ length, age and gender, missingness, vital signs), `docs/hospital-a-vs-b.md`.
   then the simplest model within one standard error. Result: `numpy_random_forest` scored 0.381 (standard error 0.0258)
   and `numpy_gradient_boosting` scored 0.375 (standard error 0.0259); both lie within one standard error, and the simpler
   `numpy_random_forest` was selected (threshold 0.05, cooldown 6 h).
+  scikit-learn models were used only as a validation-split reference to check that the hand-written ones are competitive
+  (random forest 0.379, histogram gradient boosting 0.383, logistic regression 0.250; see
+  `reports/reference_sklearn_v8/README.md`). The two families were tuned separately, so this shows the hand-written
+  models are competitive, not identical.
 - Hyperparameters: reference settings in `src/sepsis_warning/models/models.toml`; search space in
   `src/sepsis_warning/training/tuning_space.toml`; search method: random sample, patient-grouped (stratified)
   cross-validation on the training split only, selected by mean cross-validated average precision, logged to MLflow
@@ -92,7 +97,7 @@ Seeds, package versions and hardware: `reports/results/environment.json` next to
 
 ### 7.1 Results against the baseline
 
-`numpy_random_forest` (frozen, threshold 0.05, 6 h cooldown), from the AWS pipeline run `394b9228` (model version 6;
+`numpy_random_forest` (frozen, threshold 0.05, 6 h cooldown), from the AWS pipeline run `c25799fb` (model version 9;
 `reports/results/` and `reports/results_test/evaluation_metrics.json`). Budget: at most 0.2 false alerts per non-septic
 patient-day.
 

@@ -31,6 +31,7 @@ not evidence of model performance.
 
 | Goal | Start here |
 |---|---|
+| Run the whole pipeline step by step and see the results (Jupyter) | [notebooks/run_full_project.ipynb](notebooks/run_full_project.ipynb) |
 | Understand the repository and code | [Code map and data contracts](docs/agent-repository-guide.md) |
 | Run a real-data ML experiment | [Real-data workflow](docs/testing/real-data.md) |
 | Measure the deployed API | [AWS API performance test](docs/testing/performance.md) |
@@ -61,11 +62,11 @@ not evidence of model performance.
 The command-line interface is [`src/sepsis_warning/cli.py`](src/sepsis_warning/cli.py);
 run `python -m sepsis_warning --help` for the current command list.
 
-## Real-data results: tuned AWS v6 run and untuned local NumPy run
+## Real-data results: tuned AWS v9 run and untuned local NumPy run
 
 Two committed aggregate result sets are stored in this repository:
 
-- **AWS pipeline run `394b9228` (model version 6, 2 Dec 2026, tuned NumPy models):** in
+- **AWS pipeline run `c25799fb` (model version 9, 3 Dec 2026, tuned NumPy models):** in
   [`reports/results/`](reports/results/PROVENANCE.md) (validation) and
   [`reports/results_test/evaluation_metrics.json`](reports/results_test/evaluation_metrics.json) (frozen internal and
   Hospital B test splits). Tuned with `--numpy-models-only --trials 6 --folds 3`. `numpy_random_forest` was selected
@@ -78,9 +79,9 @@ Two committed aggregate result sets are stored in this repository:
 
 | Model (hospital A validation, 3,051 stays) | Utility (95% CI) | AUROC | Avg. precision | False alerts / non-septic patient-day | Septic stays warned early |
 |---|---:|---:|---:|---:|---:|
-| **AWS v6: NumPy random forest, tuned (selected)** | **0.381 (0.331-0.429)** | **0.820** | **0.122** | **0.147** | **57.4%** |
-| AWS v6: NumPy gradient boosting, tuned | 0.375 (0.324-0.421) | 0.830 | 0.135 | 0.147 | 52.9% |
-| AWS v6: NumPy logistic regression, tuned | 0.250 (0.210-0.295) | 0.796 | 0.105 | 0.149 | 47.1% |
+| **AWS v9: NumPy random forest, tuned (selected)** | **0.381 (0.331-0.429)** | **0.820** | **0.122** | **0.147** | **57.4%** |
+| AWS v9: NumPy gradient boosting, tuned | 0.375 (0.324-0.421) | 0.830 | 0.135 | 0.147 | 52.9% |
+| AWS v9: NumPy logistic regression, tuned | 0.250 (0.210-0.295) | 0.796 | 0.105 | 0.149 | 47.1% |
 | *Local untuned: NumPy gradient boosting (selected)* | *0.398 (0.351-0.443)* | *0.831* | *0.139* | *0.185* | *57.8%* |
 | *Local untuned: NumPy random forest* | *0.334 (0.281-0.381)* | *0.818* | *0.116* | *0.140* | *51.6%* |
 | *Local untuned: NumPy logistic regression* | *0.250 (0.210-0.296)* | *0.795* | *0.105* | *0.151* | *47.1%* |
@@ -92,7 +93,7 @@ Two committed aggregate result sets are stored in this repository:
   reports slightly different intervals from `model-report`'s own 200 stay-bootstrap draws.
 
 Full aggregate results (metrics with accuracy, precision, recall and F1, PR and calibration curves, a bias audit by sex
-and age, feature importance, and run configs) are in [`reports/results/`](reports/results/PROVENANCE.md) (AWS v6) and
+and age, feature importance, and run configs) are in [`reports/results/`](reports/results/PROVENANCE.md) (AWS v9) and
 [`reports/numpy_local_run/`](reports/numpy_local_run/README.md) (local untuned). To repeat the local untuned run, follow
 the [real-data workflow](docs/testing/real-data.md) to prepare and split the data (install `.[tracking]` if using
 `--mlflow-uri`), then run:

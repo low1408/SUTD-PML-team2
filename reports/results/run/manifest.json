@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "created_at": "2026-12-02T02:48:43+00:00",
+  "created_at": "2026-12-03T04:00:34+00:00",
   "model_name": "numpy_random_forest",
   "threshold": 0.05,
   "cooldown_hours": 6,
@@ -24,7 +24,7 @@
     "seed": 42,
     "data_mode": "physionet",
     "alarm_budget": 0.2,
-    "git_commit": "762f0ff618f4f8356ed024f39fe432d4a96e2b8c",
+    "git_commit": "9d43e6e809e9f0d5f42bc71365c758719d5f88d3",
     "split_seed": 42,
     "splits_csv_sha256": "c71b3b34f59a0bf0f5de724d94de211c65f0fee83d0f72a712fa6b77f358c800",
     "source_parquet_sha256": "85f044951122bff3a18adaa1a5b8e86b620a752e14e6553b4c241b10706bba85"
@@ -41,5 +41,5 @@
     "early_detection_recall": 0.5737704918032787,
     "patients": 3051
   },
-  "bundle_sha256": "2024ad2d2b465bcbbd829023d95984f0b3acadc406843ac34a2b00fea3c138cd"
+  "bundle_sha256": "09426145f04b096d515944f8d478b240e5ee95b7298ce116fa73847225b5c0b0"
 }

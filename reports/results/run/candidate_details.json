@@ -7,7 +7,7 @@
       "random_state": null,
       "strategy": "prior"
     },
-    "fit_seconds": 0.033,
+    "fit_seconds": 0.037,
     "loss_history": null
   },
   "numpy_logistic_regression": {
@@ -20,7 +20,7 @@
       "tol": 1e-08,
       "chunk_rows": 65536
     },
-    "fit_seconds": 10.287,
+    "fit_seconds": 11.066,
     "loss_history": [
       3018.3024662766206,
       2365.4975495534795,
@@ -46,7 +46,7 @@
       "max_bins": 255,
       "seed": 42
     },
-    "fit_seconds": 213.515,
+    "fit_seconds": 221.516,
     "loss_history": null
   },
   "numpy_gradient_boosting": {
@@ -63,7 +63,7 @@
       "class_weight": "balanced",
       "seed": 42
     },
-    "fit_seconds": 319.655,
+    "fit_seconds": 342.783,
     "loss_history": [
       0.6931471805599828,
       0.6862935109116141,

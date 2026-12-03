@@ -15,6 +15,7 @@
       "reference_cv_ap_mean": 0.08514181989066838,
       "ap_gain_over_reference": 0.00036661575563183557,
       "configurations_tried": 6,
+      "configurations_pruned": 0,
       "winner_is_reference": false
     },
     "numpy_random_forest": {
@@ -35,6 +36,7 @@
       "reference_cv_ap_mean": 0.08078535641787421,
       "ap_gain_over_reference": 0.011211219581452325,
       "configurations_tried": 7,
+      "configurations_pruned": 0,
       "winner_is_reference": false
     },
     "numpy_gradient_boosting": {
@@ -57,6 +59,7 @@
       "reference_cv_ap_mean": 0.10249440088252065,
       "ap_gain_over_reference": 0.00543964483305126,
       "configurations_tried": 7,
+      "configurations_pruned": 0,
       "winner_is_reference": false
     }
   },
@@ -64,6 +67,7 @@
   "folds": 3,
   "trials_per_model": 6,
   "seed": 42,
+  "search": "random",
   "stays_used": 11183,
   "hours_used": 435449,
   "window_hours": 6,
@@ -72,6 +76,6 @@
   "source_parquet_sha256": "85f044951122bff3a18adaa1a5b8e86b620a752e14e6553b4c241b10706bba85",
   "splits_csv_sha256": "c71b3b34f59a0bf0f5de724d94de211c65f0fee83d0f72a712fa6b77f358c800",
   "models_config_sha256": "c318eaa170ad098eda866ea07750f329372450fc382874e9cb4663486ad1a35c",
-  "space_sha256": "9a8ceb7c<aws-account>a31064531eb318da315c165bfe63e77a6823dae649cc",
+  "space_sha256": "76041884560b07d2c6665257e26a67939af663b348aa9ae3f6c44167befcfd71",
   "data": "physionet"
 }

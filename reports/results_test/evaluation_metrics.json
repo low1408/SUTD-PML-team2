@@ -1,7 +1,7 @@
 {
-  "evaluated_at": "2026-12-02T04:27:29+00:00",
-  "model": "sepsis-warning version 6",
-  "bundle_sha256": "2024ad2d2b465bcbbd829023d95984f0b3acadc406843ac34a2b00fea3c138cd",
+  "evaluated_at": "2026-12-03T10:17:57+00:00",
+  "model": "sepsis-warning version 9",
+  "bundle_sha256": "09426145f04b096d515944f8d478b240e5ee95b7298ce116fa73847225b5c0b0",
   "selected_model": "numpy_random_forest",
   "threshold": 0.05,
   "cooldown_hours": 6,

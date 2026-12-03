@@ -6,7 +6,7 @@
   "cooldown_hours": 6,
   "feature_count": 276,
   "feature_columns_sha256": "8416b94b46c872cef72306dae9ca63e6a064eaf807ed27b65333af9a2a597bf3",
-  "git_commit": "762f0ff618f4f8356ed024f39fe432d4a96e2b8c",
+  "git_commit": "9d43e6e809e9f0d5f42bc71365c758719d5f88d3",
   "python": "3.12.16",
   "packages": {
     "numpy": "2.5.4",
