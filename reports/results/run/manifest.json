@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "created_at": "2026-12-02T07:20:14+00:00",
+  "created_at": "2026-12-03T04:00:34+00:00",
   "model_name": "numpy_random_forest",
   "threshold": 0.05,
   "cooldown_hours": 6,
@@ -11,7 +11,7 @@
   "contract_code_sha256": "cdb5a11fea22016cd05cafc055c94d6f47f12e3f2f264a2b7ab0ed153a35a7cc",
   "model_family": "numpy",
   "model_code_sha256": "8c830703da2bcec1eb029f5990feeb29d5d22fecd0c29eef7c2feff0691a4aae",
-  "models_config_sha256": "a5047aa72444f36398a2757b4c71021fb74a966a72f6c47a725d6006aeb31922",
+  "models_config_sha256": "3eac76a759d656173055d87a7cfad222e653ba0ff478c148d25d31674323e0c4",
   "python": "3.12.16",
   "packages": {
     "numpy": "2.5.4",
@@ -24,22 +24,22 @@
     "seed": 42,
     "data_mode": "physionet",
     "alarm_budget": 0.2,
-    "git_commit": "1bf0f89053f3b7899347f72ca245c403cbe22f8e",
+    "git_commit": "9d43e6e809e9f0d5f42bc71365c758719d5f88d3",
     "split_seed": 42,
     "splits_csv_sha256": "c71b3b34f59a0bf0f5de724d94de211c65f0fee83d0f72a712fa6b77f358c800",
     "source_parquet_sha256": "85f044951122bff3a18adaa1a5b8e86b620a752e14e6553b4c241b10706bba85"
   },
   "validation": {
-    "auroc": 0.8171803968069771,
-    "average_precision": 0.1254224765273446,
-    "brier_score": 0.020014732307753465,
-    "normalized_hourly_utility": 0.38021860265752283,
-    "utility_standard_error": 0.026253318931810023,
-    "utility_ci_low": 0.3314392780779711,
-    "utility_ci_high": 0.4288451852264433,
-    "false_alert_events_per_nonseptic_patient_day": 0.13233749562376007,
-    "early_detection_recall": 0.5532786885245902,
+    "auroc": 0.8204809211787677,
+    "average_precision": 0.12241543092461603,
+    "brier_score": 0.020050347037474374,
+    "normalized_hourly_utility": 0.38084516275434305,
+    "utility_standard_error": 0.02584238064389396,
+    "utility_ci_low": 0.33116875445508465,
+    "utility_ci_high": 0.429307999782187,
+    "false_alert_events_per_nonseptic_patient_day": 0.14680826234099661,
+    "early_detection_recall": 0.5737704918032787,
     "patients": 3051
   },
-  "bundle_sha256": "31af6512f17e419c838d898c5bb22a839f62acfac341eca50bd43e5c016535c7"
+  "bundle_sha256": "09426145f04b096d515944f8d478b240e5ee95b7298ce116fa73847225b5c0b0"
 }

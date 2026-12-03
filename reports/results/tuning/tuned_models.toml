@@ -31,10 +31,10 @@ params = { C = 0.01, class_weight = "balanced" }
 kind = "numpy.random_forest"
 enabled = false
 complexity = 2
-params = { max_depth = 6, max_features = 83, min_samples_leaf = 10, n_estimators = 60 }
+params = { max_depth = 8, max_features = 83, min_samples_leaf = 40, n_estimators = 100 }
 
 [numpy_gradient_boosting]
 kind = "numpy.gradient_boosting"
 enabled = false
 complexity = 3
-params = { l2_regularization = 2.0, learning_rate = 0.1, max_iter = 150, max_leaf_nodes = 7, min_samples_leaf = 100 }
+params = { l2_regularization = 2.0, learning_rate = 0.03, max_iter = 200, max_leaf_nodes = 7, min_samples_leaf = 50 }
