@@ -6,7 +6,7 @@
   "cooldown_hours": 6,
   "feature_count": 276,
   "feature_columns_sha256": "8416b94b46c872cef72306dae9ca63e6a064eaf807ed27b65333af9a2a597bf3",
-  "git_commit": "1bf0f89053f3b7899347f72ca245c403cbe22f8e",
+  "git_commit": "9d43e6e809e9f0d5f42bc71365c758719d5f88d3",
   "python": "3.12.16",
   "packages": {
     "numpy": "2.5.4",
@@ -43,7 +43,7 @@
     }
   },
   "splits_summary_sha256": "a1a2f341a9bac4e8df2e93240df059164f5e00f1f503f9ebcaf6f2d79b56d9c4",
-  "models_config_sha256": "a5047aa72444f36398a2757b4c71021fb74a966a72f6c47a725d6006aeb31922",
+  "models_config_sha256": "3eac76a759d656173055d87a7cfad222e653ba0ff478c148d25d31674323e0c4",
   "split_sizes": {
     "train": {
       "stays": 11183,

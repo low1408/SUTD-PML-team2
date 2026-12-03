@@ -5,7 +5,7 @@
         "C": 0.01,
         "class_weight": "balanced"
       },
-      "trial": 4,
+      "trial": 5,
       "cv_ap_mean": 0.08550843564630022,
       "cv_ap_std": 0.00720682704011484,
       "reference_params": {
@@ -15,41 +15,41 @@
       "reference_cv_ap_mean": 0.08514181989066838,
       "ap_gain_over_reference": 0.00036661575563183557,
       "configurations_tried": 6,
-      "configurations_pruned": 1,
+      "configurations_pruned": 0,
       "winner_is_reference": false
     },
     "numpy_random_forest": {
       "params": {
-        "max_depth": 6,
+        "max_depth": 8,
         "max_features": 83,
-        "min_samples_leaf": 10,
-        "n_estimators": 60
+        "min_samples_leaf": 40,
+        "n_estimators": 100
       },
-      "trial": 5,
-      "cv_ap_mean": 0.09317537578547343,
-      "cv_ap_std": 0.008754555551229571,
+      "trial": 6,
+      "cv_ap_mean": 0.09199657599932654,
+      "cv_ap_std": 0.011198301630536742,
       "reference_params": {
         "max_depth": 8,
         "min_samples_leaf": 20,
         "n_estimators": 80
       },
       "reference_cv_ap_mean": 0.08078535641787421,
-      "ap_gain_over_reference": 0.012390019367599217,
+      "ap_gain_over_reference": 0.011211219581452325,
       "configurations_tried": 7,
-      "configurations_pruned": 2,
+      "configurations_pruned": 0,
       "winner_is_reference": false
     },
     "numpy_gradient_boosting": {
       "params": {
         "l2_regularization": 2.0,
-        "learning_rate": 0.1,
-        "max_iter": 150,
+        "learning_rate": 0.03,
+        "max_iter": 200,
         "max_leaf_nodes": 7,
-        "min_samples_leaf": 100
+        "min_samples_leaf": 50
       },
       "trial": 1,
-      "cv_ap_mean": 0.1064613997638497,
-      "cv_ap_std": 0.016805696760257113,
+      "cv_ap_mean": 0.10793404571557191,
+      "cv_ap_std": 0.01881303806577712,
       "reference_params": {
         "l2_regularization": 2.0,
         "learning_rate": 0.06,
@@ -57,9 +57,9 @@
         "max_leaf_nodes": 15
       },
       "reference_cv_ap_mean": 0.10249440088252065,
-      "ap_gain_over_reference": 0.003966998881329051,
+      "ap_gain_over_reference": 0.00543964483305126,
       "configurations_tried": 7,
-      "configurations_pruned": 1,
+      "configurations_pruned": 0,
       "winner_is_reference": false
     }
   },
@@ -67,7 +67,7 @@
   "folds": 3,
   "trials_per_model": 6,
   "seed": 42,
-  "search": "optuna",
+  "search": "random",
   "stays_used": 11183,
   "hours_used": 435449,
   "window_hours": 6,
