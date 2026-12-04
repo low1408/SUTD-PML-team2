@@ -318,6 +318,29 @@ class ResearchInvariants(unittest.TestCase):
         self.assertEqual(selected["threshold"], 1.01)
         self.assertEqual(selected["false_alert_events_per_nonseptic_patient_day"], 0)
 
+    def test_fine_threshold_grid_resolves_low_probability_operating_point(self):
+        # Non-septic stay peaks at 0.052; septic stay peaks at 0.055.
+        # A 0.01 grid would have to jump to 0.06 and miss the septic stay;
+        # the 0.001 grid over [0.000, 0.153] can select 0.053..0.055 (tie-break: 0.055).
+        table = pd.DataFrame({
+            "patient_id": ["neg"] * 24 + ["pos"] * 24,
+            "hour": list(range(1, 25)) * 2,
+            "label": [0] * 24 + [0] * 12 + [1] * 12,
+            "probability": [0.052] * 24 + [0.01] * 6 + [0.055] * 18,
+        })
+        sweep = []
+        selected = tune_threshold(table, budget=0.2, cooldown=6, sweep=sweep)
+        self.assertAlmostEqual(selected["threshold"], 0.055)
+        self.assertEqual(selected["false_alert_events_per_nonseptic_patient_day"], 0)
+        self.assertAlmostEqual(selected["normalized_hourly_utility"], 1.0)
+        thresholds = [row["threshold"] for row in sweep]
+        self.assertEqual(thresholds[0], 0.0)
+        self.assertIn(0.053, thresholds)
+        self.assertIn(0.153, thresholds)
+        self.assertIn(0.16, thresholds)
+        self.assertEqual(thresholds[-1], 1.01)
+        self.assertEqual(thresholds, sorted(set(thresholds)))
+
     def test_hourly_positives_are_separate_from_notifications(self):
         table = pd.DataFrame({"patient_id": "a", "hour": np.arange(1, 25), "label": 0, "probability": 0.9})
         predicted = apply_policy(table, 0.5, 6)

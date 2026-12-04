@@ -56,7 +56,7 @@ most visitors do not need to read every document.
 ## Reports and reference material
 
 - [Final report draft](../reports/final/report.md).
-- [Final validation record](../reports/final-validation-2026-11-26/report.md) —
+- [Final validation record](../reports/2026-11-26-final-validation/report.md) —
   a dated evidence snapshot; some supporting run artifacts were local and are
   not committed.
 - [Presentation source and rebuild instructions](presentation/README.md).

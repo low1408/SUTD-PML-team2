@@ -253,6 +253,45 @@ SWEEP_KEYS = ("normalized_hourly_utility", "early_detection_recall", "false_aler
               "alert_events", "false_alert_events_nonseptic")
 
 
+def threshold_grid() -> np.ndarray:
+    """Return the validation threshold grid: 0.001 steps over [0.000, 0.153], 0.01 steps over [0.16, 1.00], plus 1.01."""
+    fine = np.round(np.arange(0.0, 0.1535, 0.001), 3)
+    coarse = np.round(np.arange(0.16, 1.005, 0.01), 2)
+    return np.r_[fine, coarse, 1.01]
+
+
+def _count_events(probabilities: np.ndarray, hours: np.ndarray, threshold: float, cooldown: float) -> tuple[int, float | None]:
+    """Count cooldown-separated alert events and return (count, first_alert_hour_in_window_or_none)."""
+    count = 0
+    last = -np.inf
+    for prob, hour in zip(probabilities, hours):
+        if prob >= threshold and hour - last >= cooldown:
+            count += 1
+            last = hour
+    return count, None
+
+
+def _septic_events_and_early(
+    probabilities: np.ndarray,
+    hours: np.ndarray,
+    threshold: float,
+    cooldown: float,
+    onset_hour: float | None,
+) -> tuple[int, bool]:
+    """Count alert events for a septic stay and whether any alert falls in [onset - 12, onset)."""
+    count = 0
+    early = False
+    last = -np.inf
+    window_lo = onset_hour - 12.0 if onset_hour is not None else 0.0
+    for prob, hour in zip(probabilities, hours):
+        if prob >= threshold and hour - last >= cooldown:
+            count += 1
+            last = hour
+            if onset_hour is not None and window_lo <= hour < onset_hour:
+                early = True
+    return count, early
+
+
 def tune_threshold(table, budget=0.2, cooldown=6, sweep: list | None = None):
     """Maximize hourly utility subject to an empirical validation alarm budget.
 
@@ -267,23 +306,97 @@ def tune_threshold(table, budget=0.2, cooldown=6, sweep: list | None = None):
         raise ValueError("budget must be nonnegative")
     if table.groupby("patient_id")["label"].max().nunique() != 2:
         raise ValueError("Threshold validation requires septic and nonseptic patients")
-    candidates = []
+
+    # Precompute per-stay arrays once so evaluating the 240-point grid avoids
+    # repeating pandas groupby/sort 240 times while staying bit-for-bit identical.
+    ordered_probs = []
+    pos_parts = []
+    neg_parts = []
+    nonseptic_stays = []
+    septic_stays = []
+    nonseptic_hours = 0
+    eligible = 0
+
+    for _, patient in table.groupby("patient_id", sort=False):
+        patient = patient.sort_values("hour")
+        labels = patient["label"].to_numpy()
+        hours = patient["hour"].to_numpy(dtype=np.float64)
+        probs = patient["probability"].to_numpy(dtype=np.float64)
+        pos_u, neg_u = utility_components(labels)
+        ordered_probs.append(probs)
+        pos_parts.append(pos_u)
+        neg_parts.append(neg_u)
+        p_max = float(probs.max()) if len(probs) else -np.inf
+        positive_rows = np.flatnonzero(labels)
+        if not len(positive_rows):
+            nonseptic_hours += len(labels)
+            nonseptic_stays.append((probs, hours, p_max))
+        else:
+            onset_hour = None
+            if positive_rows[0] > 0:
+                candidate_onset = float(hours[positive_rows[0]]) + 6.0
+                if candidate_onset <= float(hours[-1]):
+                    onset_hour = candidate_onset
+                    eligible += 1
+            septic_stays.append((probs, hours, p_max, onset_hour))
+
+    all_probs = np.concatenate(ordered_probs)
+    all_pos = np.concatenate(pos_parts)
+    all_neg = np.concatenate(neg_parts)
+    inactive = float(all_neg.sum())
+    best_possible = float(np.maximum(all_pos, all_neg).sum())
+    denom = best_possible - inactive
+    nonseptic_days = nonseptic_hours / 24.0
+
+    best_key = None
+    chosen_threshold = 1.01
+    need_sweep = sweep is not None
+
     # 1.01 is an explicit no-alert fallback, including for probability == 1.
-    for threshold in np.r_[np.linspace(0, 1, 101), 1.01]:
-        metrics = summarize(apply_policy(table, float(threshold), cooldown))
-        metrics["threshold"] = float(threshold)
-        if sweep is not None:
-            sweep.append({key: metrics[key] for key in SWEEP_KEYS if key in metrics} | {"threshold": float(threshold)})
-        rate = metrics["false_alert_events_per_nonseptic_patient_day"]
+    for raw_threshold in threshold_grid():
+        threshold = float(raw_threshold)
+        observed = float(np.where(all_probs >= threshold, all_pos, all_neg).sum())
+        utility = float((observed - inactive) / denom) if denom > 0 else None
+
+        false_events = 0
+        for probs, hours, p_max in nonseptic_stays:
+            if p_max < threshold:
+                continue
+            c, _ = _count_events(probs, hours, threshold, cooldown)
+            false_events += c
+        rate = false_events / nonseptic_days if nonseptic_hours else None
+
+        if need_sweep:
+            septic_events = 0
+            detected = 0
+            for probs, hours, p_max, onset_hour in septic_stays:
+                if p_max < threshold:
+                    continue
+                c, early = _septic_events_and_early(probs, hours, threshold, cooldown, onset_hour)
+                septic_events += c
+                if early:
+                    detected += 1
+            sweep.append({
+                "normalized_hourly_utility": utility,
+                "early_detection_recall": detected / eligible if eligible else None,
+                "false_alert_events_per_nonseptic_patient_day": rate,
+                "alert_events": int(false_events + septic_events),
+                "false_alert_events_nonseptic": int(false_events),
+                "threshold": threshold,
+            })
+
         if rate is not None and rate <= budget + 1e-12:
-            candidates.append(metrics)
-    # Tie-break toward fewer false notifications, then a higher threshold.
-    chosen = max(candidates, key=lambda m: (
-        m["normalized_hourly_utility"],
-        -m["false_alert_events_per_nonseptic_patient_day"], m["threshold"],
-    ))
+            # Tie-break toward fewer false notifications, then a higher threshold.
+            key = (utility, -rate, threshold)
+            if best_key is None or key > best_key:
+                best_key = key
+                chosen_threshold = threshold
+
+    chosen_pred = apply_policy(table, chosen_threshold, cooldown)
+    chosen = summarize(chosen_pred)
+    chosen["threshold"] = chosen_threshold
     # The interval is for the chosen threshold only; it does not include threshold-tuning noise.
-    chosen.update(utility_interval(apply_policy(table, chosen["threshold"], cooldown)))
+    chosen.update(utility_interval(chosen_pred))
     return chosen
 
 

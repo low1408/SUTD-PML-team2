@@ -73,7 +73,7 @@ Two committed aggregate result sets are stored in this repository:
   (threshold 0.05, 6 h cooldown): validation utility 0.381, internal test utility 0.351 (early recall 53.9%, FA/day
   0.145), Hospital B external test utility 0.174 (early recall 35.4%, FA/day 0.084, AUROC 0.780, AP 0.059).
 - **Local untuned NumPy run (1 Dec 2026, validation only):** in
-  [`reports/numpy_local_run/`](reports/numpy_local_run/README.md), trained at commit `369a8d9` using the untuned
+  [`reports/2026-12-01-numpy-local-run/`](reports/2026-12-01-numpy-local-run/README.md), trained at commit `369a8d9` using the untuned
   defaults in `models.toml`. `numpy_gradient_boosting` was selected on validation (utility 0.398). The test splits were
   not scored.
 
@@ -94,13 +94,13 @@ Two committed aggregate result sets are stored in this repository:
 
 Full aggregate results (metrics with accuracy, precision, recall and F1, PR and calibration curves, a bias audit by sex
 and age, feature importance, and run configs) are in [`reports/results/`](reports/results/PROVENANCE.md) (AWS v9) and
-[`reports/numpy_local_run/`](reports/numpy_local_run/README.md) (local untuned). To repeat the local untuned run, follow
+[`reports/2026-12-01-numpy-local-run/`](reports/2026-12-01-numpy-local-run/README.md) (local untuned). To repeat the local untuned run, follow
 the [real-data workflow](docs/testing/real-data.md) to prepare and split the data (install `.[tracking]` if using
 `--mlflow-uri`), then run:
 
 ```bash
 python -m sepsis_warning train --data data/physionet/combined.parquet --output artifacts/train_numpy \
-  --mlflow-uri sqlite:///artifacts/mlflow.db --models-config reports/numpy_local_run/run/models_numpy_only.toml
+  --mlflow-uri sqlite:///artifacts/mlflow.db --models-config reports/2026-12-01-numpy-local-run/run/models_numpy_only.toml
 ```
 
 The local run takes about 27 minutes on one CPU. Each NumPy model runs single-threaded

@@ -39,7 +39,7 @@ With the PhysioNet data prepared and split (see the main README):
 
 ```bash
 python -m sepsis_warning train --data data/physionet/combined.parquet --output artifacts/train_numpy \
-  --mlflow-uri sqlite:///artifacts/mlflow.db --models-config reports/numpy_local_run/run/models_numpy_only.toml
+  --mlflow-uri sqlite:///artifacts/mlflow.db --models-config reports/2026-12-01-numpy-local-run/run/models_numpy_only.toml
 python -m sepsis_warning model-report --run artifacts/train_numpy --output artifacts/report_numpy
 ```
 

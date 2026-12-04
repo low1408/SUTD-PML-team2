@@ -62,7 +62,7 @@ length, age and gender, missingness, vital signs), `docs/hospital-a-vs-b.md`.
   `numpy_random_forest` was selected (threshold 0.05, cooldown 6 h).
   scikit-learn models were used only as a validation-split reference to check that the hand-written ones are competitive
   (random forest 0.379, histogram gradient boosting 0.383, logistic regression 0.250; see
-  `reports/reference_sklearn_v8/README.md`). The two families were tuned separately, so this shows the hand-written
+  `reports/2026-12-03-reference-sklearn-v8/README.md`). The two families were tuned separately, so this shows the hand-written
   models are competitive, not identical.
 - Hyperparameters: reference settings in `src/sepsis_warning/models/models.toml`; search space in
   `src/sepsis_warning/training/tuning_space.toml`; search method: random sample, patient-grouped (stratified)

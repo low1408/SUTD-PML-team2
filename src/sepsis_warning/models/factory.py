@@ -91,11 +91,19 @@ def candidate_names(config: dict, include_numpy: bool = False, numpy_only: bool 
     return names
 
 
+def _normalize_params(params: dict) -> dict:
+    """Translate TOML-friendly sentinel values (e.g. ``class_weight = "none"``) to Python ``None``."""
+    out = dict(params)
+    if isinstance(out.get("class_weight"), str) and out["class_weight"].lower() == "none":
+        out["class_weight"] = None
+    return out
+
+
 def candidate_models(seed, config: dict | None = None, include_numpy: bool = False, numpy_only: bool = False) -> dict:
     """Unfitted estimators by name: enabled entries, plus NumPy ones when asked, or only the NumPy ones."""
     if config is None:
         config, _ = load_model_config()
-    models = {name: BUILDERS[config[name]["kind"]](seed, dict(config[name].get("params", {})))
+    models = {name: BUILDERS[config[name]["kind"]](seed, _normalize_params(config[name].get("params", {})))
               for name in candidate_names(config, include_numpy, numpy_only)}
     if not models:
         raise ValueError("no candidate model is enabled")
