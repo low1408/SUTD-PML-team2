@@ -487,7 +487,7 @@ def figure_pr_curves(run: dict, table: pd.DataFrame, path: Path, command: str) -
     ax.set_xlim(0, 1.0)
     ax.set_ylim(0, 1.02)
     ax.grid(alpha=0.25)
-    ax.legend(fontsize=7.5, loc="lower left")
+    ax.legend(fontsize=7.5, loc="upper right")
     _save(fig, path, command)
 
 
@@ -562,8 +562,9 @@ def figure_threshold_tradeoff(run: dict, row: pd.Series, path: Path, command: st
 def figure_confusion(table: pd.DataFrame, path: Path, command: str) -> None:
     plt = _pyplot()
     chosen = table[table["role"].isin(["selected", "baseline"])]
-    fig, axes = plt.subplots(1, len(chosen), figsize=(4.4 * len(chosen), 4.0), squeeze=False)
-    for ax, (_, row) in zip(axes[0], chosen.iterrows(), strict=True):
+    fig, axes = plt.subplots(1, len(chosen), figsize=(4.4 * len(chosen), 4.2),
+                             sharey=True, squeeze=False, gridspec_kw={"wspace": 0.14})
+    for idx, (ax, (_, row)) in enumerate(zip(axes[0], chosen.iterrows(), strict=True)):
         matrix = np.array([[row["tn"], row["fp"]], [row["fn"], row["tp"]]], dtype=float)
         shares = matrix / matrix.sum(axis=1, keepdims=True).clip(min=1)
         ax.imshow(shares, cmap="Blues", vmin=0, vmax=1)
@@ -572,9 +573,12 @@ def figure_confusion(table: pd.DataFrame, path: Path, command: str) -> None:
                 ax.text(j, i, f"{int(matrix[i, j]):,}\n({shares[i, j]:.1%} of row)", ha="center", va="center",
                         fontsize=8, color="white" if shares[i, j] > 0.5 else "black")
         ax.set_xticks([0, 1], ["not flagged", "flagged"])
-        ax.set_yticks([0, 1], ["not septic-labelled", "septic-labelled"])
+        if idx == 0:
+            ax.set_yticks([0, 1], ["not septic-labelled", "septic-labelled"])
+        else:
+            ax.tick_params(axis="y", left=False)
         ax.set_title(f"{row['model']} ({row['role']})", fontsize=10)
-    fig.suptitle("Hourly confusion matrices on the validation split", fontsize=11)
+    fig.suptitle("Hourly confusion matrices on the validation split", fontsize=11, y=0.98)
     _save(fig, path, command)
 
 
@@ -585,14 +589,25 @@ def figure_loss_curves(run: dict, path: Path, command: str) -> str | None:
         return ("no candidate recorded a training-loss history; only the hand-written NumPy models do "
                 "(train with --include-numpy-models)")
     plt = _pyplot()
-    fig, ax = plt.subplots(figsize=(6.6, 4.4))
-    for index, (name, values) in enumerate(curves.items()):
-        ax.plot(range(1, len(values) + 1), values, "-o", ms=3, color=COLORS[index % len(COLORS)], label=name)
-    ax.set_xlabel("Iteration (boosting round or Newton step)")
-    ax.set_ylabel("Training loss")
-    ax.set_title("Training loss per iteration (hand-written NumPy models)")
-    ax.grid(alpha=0.25)
-    ax.legend(fontsize=8)
+    n = len(curves)
+    fig, axes = plt.subplots(1, n, figsize=(5.2 * n, 4.0), squeeze=False, gridspec_kw={"wspace": 0.28})
+    for index, (ax, (name, values)) in enumerate(zip(axes[0], curves.items(), strict=True)):
+        iters = range(1, len(values) + 1)
+        marker = "o" if len(values) <= 30 else None
+        ax.plot(iters, values, "-" if marker is None else "-o", ms=4, lw=1.8,
+                color=COLORS[index % len(COLORS)])
+        ax.set_title(name, fontsize=10)
+        if "logistic" in name:
+            ax.set_xlabel("Newton / IRLS iteration")
+            ax.set_ylabel("Penalized objective (sum)")
+        elif "boosting" in name:
+            ax.set_xlabel("Boosting round")
+            ax.set_ylabel("Mean weighted binary log-loss")
+        else:
+            ax.set_xlabel("Iteration")
+            ax.set_ylabel("Training loss")
+        ax.grid(alpha=0.25)
+    fig.suptitle("Training-split optimization trajectories (hand-written NumPy models)", fontsize=11, y=0.99)
     _save(fig, path, command)
     return None
 

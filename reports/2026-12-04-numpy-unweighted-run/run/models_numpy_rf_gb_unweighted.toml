@@ -1,0 +1,18 @@
+# Tuned NumPy Random Forest and Gradient Boosting with class_weight = None (unweighted).
+# Hyperparameters match reports/results/tuning/tuned_models.toml (AWS v6).
+
+[constant_prior]
+kind = "sklearn.constant_prior"
+complexity = 0
+
+[numpy_random_forest]
+kind = "numpy.random_forest"
+enabled = true
+complexity = 2
+params = { max_depth = 8, max_features = 83, min_samples_leaf = 40, n_estimators = 100, class_weight = "none" }
+
+[numpy_gradient_boosting]
+kind = "numpy.gradient_boosting"
+enabled = true
+complexity = 3
+params = { l2_regularization = 2.0, learning_rate = 0.03, max_iter = 200, max_leaf_nodes = 7, min_samples_leaf = 50, class_weight = "none" }
