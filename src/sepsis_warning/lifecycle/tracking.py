@@ -814,7 +814,7 @@ def _log_datasets_of_run(mlflow_module, metadata: dict) -> None:
         for split, size in (metadata.get("split_sizes") or {}).items() if split in contexts])
 
 
-# Validation operating points of the selected model, one step per threshold (step = threshold x 100), so the MLflow
+# Validation operating points of the selected model, one step per threshold (step = threshold x 1000), so the MLflow
 # Charts tab draws a curve instead of single bars.
 SWEEP_METRICS = {"normalized_hourly_utility": "utility", "early_detection_recall": "early_detection_recall",
                  "false_alert_events_per_nonseptic_patient_day": "false_alert_events_per_nonseptic_patient_day"}
@@ -825,7 +825,8 @@ def _log_threshold_sweep(mlflow_module, path: Path) -> int:
         return 0
     sweep = pd.read_csv(path)
     for row in sweep.to_dict("records"):
-        step = int(round(float(row["threshold"]) * 100))
+        # Thresholds go down to 0.001 apart, so steps count thousandths; hundredths would merge neighbours.
+        step = int(round(float(row["threshold"]) * 1000))
         for column, name in SWEEP_METRICS.items():
             value = row.get(column)
             if isinstance(value, (int, float)) and math.isfinite(value):

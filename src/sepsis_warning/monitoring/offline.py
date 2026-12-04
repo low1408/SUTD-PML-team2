@@ -37,6 +37,7 @@ import numpy as np
 import pandas as pd
 
 from ..data import DYNAMIC, STATIC, load_patients, split_patients
+from ..data.splits import load_split_patients
 from ..models.policy import summarize
 from ..models.scoring import file_sha256, load_bundle, score_patients
 
@@ -776,12 +777,45 @@ def _require_empty(output: Path) -> None:
         raise ValueError(f"{output} is not empty; use a new output directory")
 
 
-def _load_cohorts(data: Path, seed: int):
+def _load_cohorts(data: Path, seed: int, splits: Path | None = None):
+    """Cohorts as ``train`` used them, plus the split's identity.
+
+    A Parquet file is read with its saved ``splits.csv`` (identity: that file's
+    SHA-256); a folder of ``.psv`` records is re-split with ``seed`` (identity:
+    the seed). Returns ``(cohorts, synthetic, identity)``.
+    """
+    data = Path(data)
+    if data.is_file():
+        splits_path = Path(splits) if splits is not None else data.with_name("splits.csv")
+        if not splits_path.is_file():
+            raise ValueError(f"{splits_path} not found; run `split` first or pass --splits")
+        cohorts = load_split_patients(data, splits_path)
+        ids = [patient.patient_id for cohort in cohorts.values() for patient in cohort]
+        flagged = sum("synthetic_" in patient_id for patient_id in ids)
+        if flagged not in (0, len(ids)):
+            raise ValueError(f"{data} mixes synthetic and real records")
+        return cohorts, bool(flagged), {"split_seed": None, "splits_csv_sha256": file_sha256(splits_path)}
+    if splits is not None:
+        raise ValueError("--splits applies to a Parquet --data only; a folder is re-split with --seed")
     synthetic = (data / "SYNTHETIC.json").exists()
     patients = load_patients(data)
     if not synthetic and any("synthetic_" in p.patient_id for p in patients):
         raise ValueError("Synthetic filenames found without SYNTHETIC.json marker")
-    return split_patients(patients, seed), synthetic
+    return split_patients(patients, seed), synthetic, {"split_seed": seed, "splits_csv_sha256": None}
+
+
+def _check_model_split(bundle: dict, data: Path, splits: Path | None, seed: int, synthetic: bool) -> None:
+    """Refuse a reference built from a different split than the one the model was trained on.
+
+    Uses the split identity in the bundle's manifest, the same check as the
+    frozen evaluation. Only hand-built synthetic fixtures may lack a manifest.
+    """
+    manifest = bundle.get("manifest")
+    if manifest is None and synthetic:
+        return
+    from ..evaluation.frozen import check_same_split  # pylint: disable=import-outside-toplevel
+
+    check_same_split(manifest, data, splits, seed)
 
 
 def reference_from_cohorts(cohorts: dict, bundle: dict, config: MonitoringConfig, provenance: dict) -> dict:
@@ -797,17 +831,20 @@ def reference_from_cohorts(cohorts: dict, bundle: dict, config: MonitoringConfig
     return build_reference(train_inputs, validation, config, provenance)
 
 
-def setup_monitoring(data: Path, model: Path, output: Path, config: MonitoringConfig, split_seed: int = 42) -> dict:
+def setup_monitoring(data: Path, model: Path, output: Path, config: MonitoringConfig, split_seed: int = 42,
+                     splits_file: Path | None = None) -> dict:
     """Freeze the monitoring reference before any internal-test or hospital-B replay."""
     _require_empty(output)
-    splits, synthetic = _load_cohorts(data, split_seed)
+    splits, synthetic, identity = _load_cohorts(data, split_seed, splits_file)
     bundle = load_bundle(model)
     if bool(bundle["synthetic"]) != synthetic:
         raise ValueError("The bundle and the data disagree on whether they are synthetic")
+    _check_model_split(bundle, data, splits_file, split_seed, synthetic)
     provenance = {
         "created_by": "python -m sepsis_warning monitor-setup",
         "data_mode": "synthetic_fixture" if synthetic else "physionet",
-        "split_seed": split_seed,
+        "split_seed": identity["split_seed"],
+        "splits_csv_sha256": identity["splits_csv_sha256"],
         "model_sha256": file_sha256(model),
         "model_name": bundle["model_name"],
         "threshold": float(bundle["threshold"]),
@@ -853,7 +890,8 @@ def _write_cross_source_section(report: Path, cross: dict) -> None:
         handle.write("\n".join(rows) + "\n")
 
 
-def replay_monitoring(data: Path, model: Path, reference_path: Path, split: str, output: Path) -> dict:
+def replay_monitoring(data: Path, model: Path, reference_path: Path, split: str, output: Path,
+                      splits_file: Path | None = None) -> dict:
     """Run both speeds over a held-out split with the frozen reference; writes aggregates only."""
     if split not in REPLAY_SPLITS:
         raise ValueError(f"split must be one of {REPLAY_SPLITS}")
@@ -862,7 +900,17 @@ def replay_monitoring(data: Path, model: Path, reference_path: Path, split: str,
     if reference.get("reference_version") != REFERENCE_VERSION:
         raise ValueError(f"{reference_path} is not a version-{REFERENCE_VERSION} monitoring reference")
     bundle = load_bundle(model, expected_sha256=reference["model_sha256"])
-    splits, synthetic = _load_cohorts(data, reference["split_seed"])
+    seed = reference.get("split_seed")
+    splits, synthetic, identity = _load_cohorts(data, 42 if seed is None else seed, splits_file)
+    recorded = reference.get("splits_csv_sha256")
+    if recorded != identity["splits_csv_sha256"]:
+        if recorded is None:
+            raise ValueError("The reference was built by re-splitting a folder of records with --seed; "
+                             "replay it with that folder, not a saved split")
+        actual = identity["splits_csv_sha256"]
+        raise ValueError(f"The reference was built from split file {recorded[:12]}…, but this replay uses "
+                         f"{'a folder re-split' if actual is None else actual[:12] + '…'}; "
+                         "test stays could include training or validation stays")
     data_mode = "synthetic_fixture" if synthetic else "physionet"
     if data_mode != reference["data_mode"]:
         raise ValueError(f"Reference was built on {reference['data_mode']} data, not {data_mode}")
@@ -887,8 +935,9 @@ def replay_monitoring(data: Path, model: Path, reference_path: Path, split: str,
         **summarize_results(results, scored, reference),
     }
     recreate = (
-        f"python -m sepsis_warning monitor-replay --data {data} --model {model} "
-        f"--reference {reference_path} --split {split} --output {output}"
+        f"python -m sepsis_warning monitor-replay --data {data} "
+        + (f"--splits {splits_file} " if splits_file is not None else "")
+        + f"--model {model} --reference {reference_path} --split {split} --after-freeze --output {output}"
     )
     output.mkdir(parents=True, exist_ok=True)
     results["fast"].to_csv(output / "fast_windows.csv", index=False)

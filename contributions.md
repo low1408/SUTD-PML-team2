@@ -10,7 +10,7 @@ This is the contribution statement the project brief asks for. It summarises
 [TEAM-TASKS.md](TEAM-TASKS.md), which holds every task's evidence, review history and
 acceptance criteria. Live status is in the GitHub issues linked from
 [team-status.md](team-status.md). Each status below is the owner's own record in the
-tracker, last updated between 2026-11-08 and 2026-11-16. Where a tracker note no longer
+tracker, last updated between 2026-11-08 and 2026-12-04. Where a tracker note no longer
 matches the repository, the difference is listed under
 [Checked against the repository](#checked-against-the-repository-on-2026-11-24).
 
@@ -26,9 +26,9 @@ only), and have each person confirm their section.
 | Kaiyuan | Models, calibration and alert policy | | K01 to K06 | K07 | | 3, 8, 11, 12 |
 | Josh | Temporal feature experiments | H01, H02, H03, H06 | | | H04 (optional), H05 (deferred) | 14 |
 | leo | Reproducibility, serving and deployment design | L04 | L01, L02, L03, L05 | L06 | L07 | 16, 17, 18 |
-| Mashie | Replay, monitoring, risk and reporting | | M02, M05 | M01, M04 | M03, M06, M07 | 13, 15, 19, 20 |
+| Mashie | Replay, monitoring, risk and reporting | M02, M04 to M07 | M01 | | M03 (deferred) | 13, 15, 19, 20 |
 
-Slides 1, 2, 21 and 22 (cover, problem, lessons, close) are shared and assembled by Mashie (M06).
+Slides 1, 2, 21 and 22 (cover, problem, lessons, close) are shared. leo assembled the deck and the video script (PR #99); Mashie moved it to model v9 and rebuilt the `.pptx` (M06).
 
 ## Edwin: data and baselines
 
@@ -101,7 +101,7 @@ Slides 1, 2, 21 and 22 (cover, problem, lessons, close) are shared and assembled
   `/health`, `/model`, `/score`, `/predict`. Tested for replay parity, prefix scoring and concurrent isolation.
 - **L03 Docker image (in review).** [Dockerfile](Dockerfile), [scripts/docker_smoke_test.sh](scripts/docker_smoke_test.sh),
   [docs/serving.md](docs/serving.md): non-root user, pinned requirements, no data or model in the image.
-- **L04 CI with GitHub Actions (done).** [tests.yml](.github/workflows/tests.yml).
+- **L04 CI with GitHub Actions (done).** [1-ci-build.yml](.github/workflows/1-ci-build.yml).
 - **L05 Latency tests (in review).** [scripts/latency.py](scripts/latency.py). In the Docker image on 2 CPUs, one client:
   p50 41 ms, p95 67 ms, p99 116 ms for a 24-hour stay. No numeric target is agreed yet.
 - **L06 AWS deployment design (in progress).** CloudFormation templates in
@@ -111,18 +111,36 @@ Slides 1, 2, 21 and 22 (cover, problem, lessons, close) are shared and assembled
 
 ## Mashie: replay, monitoring, risk and reporting
 
-- **M01 Hospital B replay (in progress).** [evaluation/cross_source.py](src/sepsis_warning/evaluation/cross_source.py) and
-  `monitor-replay --split external_test`, with a stay-level bootstrap ([test_hospital_b_replay.py](tests/test_hospital_b_replay.py)).
-  Verified on synthetic data only: the real hospital B replay waits for the team to freeze the model.
-- **M02 Two-speed drift monitoring (in review).** `monitor-setup` and `monitor-replay`
-  ([monitoring/offline.py](src/sepsis_warning/monitoring/offline.py), [test_monitoring.py](tests/test_monitoring.py)); plan, owners and
-  runbook in [docs/monitoring-plan.md](docs/monitoring-plan.md).
-- **M03 SHAP explanations (not started).**
-- **M04 Model card (in progress).** [reporting/model_card.py](src/sepsis_warning/reporting/model_card.py) builds the selection card served
-  by `GET /model`. There is no written model card document yet.
-- **M05 Risk register (in review).** [docs/risk-register.md](docs/risk-register.md): 25 risks with likelihood, impact,
-  owner, evidence and remaining exposure.
-- **M06 Final deck assembly (not started). M07 Slides 13, 15, 19, 20 (not started).**
+Updated 2026-12-04 against `main` at `7aa4fe3`.
+
+- **M02 Two-speed drift monitoring (done).** [monitoring/offline.py](src/sepsis_warning/monitoring/offline.py) with
+  `monitor-setup` and `monitor-replay`, [test_monitoring.py](tests/test_monitoring.py) (20 tests) and
+  [docs/monitoring-plan.md](docs/monitoring-plan.md), merged in #52. Twelve checks: six fast ones without labels
+  (schema, missingness, input drift, new variables, score drift, alert rate) and six slow ones on settled labels
+  (calibration, discrimination, utility, early detection, false-alert burden, and the subgroup gap by sex and age band,
+  `subgroup_rows`/`subgroup_gap`). Thresholds come from no-shift windows of hospital A validation; each check has an
+  owner and a response; the commands never retrain. On 2026-12-04 the reference was made to pin the saved split by its
+  SHA-256 and to refuse a split the model was not trained on (the robustness probe in the report review).
+- **Shared scorer (M01, M02).** [models/scoring.py](src/sepsis_warning/models/scoring.py) loads a model bundle only after
+  checking its SHA-256 and scores whole cohorts with the frozen threshold and cooldown; used by the frozen `evaluate`,
+  both monitoring commands and the Evidently reference. Merged in #52.
+- **M01 Hospital B replay (in review).** The replay runs through `monitor-replay --split external_test` and the shared
+  scorer. leo added the A-validation-against-B comparison with a stay bootstrap
+  ([evaluation/cross_source.py](src/sepsis_warning/evaluation/cross_source.py)) and the `--after-freeze` gate in #81.
+  v9's hospital B results are in the report; intervals for them need the v9 bundle, which is only in the private bucket.
+- **M04 Model card (done).** [docs/model-card.md](docs/model-card.md) for model v9. The API's selection card
+  ([reporting/model_card.py](src/sepsis_warning/reporting/model_card.py)) is leo's serving work.
+- **M05 Risk register (done).** [docs/risk-register.md](docs/risk-register.md): 28 risks with likelihood, impact, owner,
+  evidence and remaining exposure; reviewed on 2026-11-08, 2026-11-19 (#84) and 2026-12-04 (v9).
+- **M06 Final deck assembly (done).** leo assembled the deck and the video script (PR #99). Mashie checked results
+  against artifacts in the PR #98 and #99 reviews and, on 2026-12-04, moved all results slides and the cover to v9 and
+  rebuilt the `.pptx`.
+- **M07 Slides 13, 15, 19, 20 (done).** Hospital B test, explanations (permutation importance), monitoring and
+  governance, on v9.
+- **M03 SHAP explanations (deferred).** No `shap` dependency was agreed; grouped permutation importance is used instead,
+  and the report lists TreeSHAP as future work.
+- **Reviews.** The report (PR #98), the presentation and script (PR #99) and both videos, checked against the run
+  evidence.
 
 ## Checked against the repository on 2026-11-24
 

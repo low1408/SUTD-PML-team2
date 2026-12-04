@@ -196,15 +196,28 @@ is given, which records that the model has been frozen. It also refuses a
 bundle whose SHA-256 differs from the reference.
 
 Real data, once the team has frozen the model, features, calibration and alert
-policy:
+policy. Use the same `combined.parquet` and saved `splits.csv` that `train` used:
 
 ```bash
-python -m sepsis_warning monitor-setup --data data/physionet --model artifacts/real/model.joblib \
-  --output artifacts/monitoring/reference
-python -m sepsis_warning monitor-replay --data data/physionet --model artifacts/real/model.joblib \
+python -m sepsis_warning monitor-setup --data data/physionet/combined.parquet \
+  --model artifacts/real/model.joblib --output artifacts/monitoring/reference
+python -m sepsis_warning monitor-replay --data data/physionet/combined.parquet \
+  --model artifacts/real/model.joblib \
   --reference artifacts/monitoring/reference/monitoring_reference.json \
   --split external_test --output artifacts/monitoring/replay-b --after-freeze
 ```
+
+The split is pinned (added 2026-12-04, after the final-report review found that
+a seed-7 model accepted a seed-42 reference):
+
+- With a Parquet `--data`, both commands read the saved `splits.csv` next to it
+  (or `--splits`). The reference records that file's SHA-256, `monitor-setup`
+  refuses a split file that differs from the one in the model's manifest, and
+  `monitor-replay` refuses any split file other than the reference's.
+- With a folder of `.psv` records, both commands re-split with `--seed`, and
+  `monitor-setup` refuses a seed that differs from the model's training seed.
+- A real-data bundle without a manifest is refused, because its training split
+  cannot be confirmed. This is the same check as the frozen `evaluate`.
 
 ## 8a. Hospital B replay (M01)
 

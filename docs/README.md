@@ -60,6 +60,8 @@ most visitors do not need to read every document.
   a dated evidence snapshot; some supporting run artifacts were local and are
   not committed.
 - [Presentation source and rebuild instructions](presentation/README.md).
+- [Model card](model-card.md): the submitted model v9's intended use, data,
+  metrics, subgroups, monitoring and limits.
 - [Risk register](risk-register.md) — dated project risk review; owner/status
   fields are a snapshot, not live issue tracking.
 - [Architecture review](architecture-review-and-design.md) — dated design

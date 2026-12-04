@@ -222,7 +222,9 @@ def run_ablation(data: Path, splits_path: Path, window: int = 6, budget: float =
     m4 = calibrate_frozen(NumpyRandomForest(**V9_RF_PARAMS).fit(train_fe[all_cols], train_fe["label"]), cal_fe, all_cols)
     m4_cal, m4_val = m4.predict_proba(cal_fe[all_cols])[:, 1], m4.predict_proba(val_fe[all_cols])[:, 1]
     thr_m4 = tune_threshold_for_subset(cal_fe, m4_cal, budget=budget, cooldown=cooldown)
-    print(f"\nM4 (baseline deltas + Age x vital) validation 80+ AUROC = {roc_auc_score(val['label'].to_numpy()[(val_age=='80+').to_numpy()], m4_val[(val_age=='80+').to_numpy()]):.3f}")
+    over_80 = (val_age == "80+").to_numpy()
+    m4_auroc = roc_auc_score(val["label"].to_numpy()[over_80], m4_val[over_80])
+    print(f"\nM4 (baseline deltas + Age x vital) validation 80+ AUROC = {m4_auroc:.3f}")
     print_age_table(f"M4: Baseline deltas + Age x vital (global thr={thr_m4:.3f})", eval_variable_threshold(val, m4_val, np.full(len(val), thr_m4), cooldown))
 
 

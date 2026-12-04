@@ -147,10 +147,14 @@ class Registry(unittest.TestCase):
         sizes = json.loads((self.run_dir / "run_metadata.json").read_text())["split_sizes"]
         validation = next(item for item in run.inputs.dataset_inputs if item.dataset.name == "validation")
         self.assertEqual({tag.key: tag.value for tag in validation.tags}["hours"], str(sizes["validation"]["hours"]))
+        from sepsis_warning.models.policy import threshold_grid
+
         history = self.client.get_metric_history(self.run_id, "validation_sweep.early_detection_recall")
-        self.assertEqual(len(history), 102)   # the grid 0.00 ... 1.00 and the 1.01 no-alert fallback
+        grid = threshold_grid()   # fine steps up to 0.153, coarse steps to 1.00, then the 1.01 no-alert fallback
+        self.assertEqual(len(history), len(grid))
+        self.assertEqual(len({point.step for point in history}), len(grid))   # one step per threshold
         self.assertEqual(history[0].step, 0)
-        self.assertEqual(history[-1].step, 101)
+        self.assertEqual(history[-1].step, 1010)
 
     def test_promote_needs_a_reviewer_and_records_the_previous_version(self):
         from sepsis_warning.lifecycle.registry import MODEL_NAME, promote, register_bundle

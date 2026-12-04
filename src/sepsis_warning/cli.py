@@ -229,10 +229,11 @@ def main():
         "monitor-setup",
         help="Freeze the two-speed monitoring reference from A train/validation (run before any test replay)",
     )
-    monitor_setup.add_argument("--data", type=Path, required=True)
+    monitor_setup.add_argument("--data", type=Path, required=True, help=DATA_HELP)
+    monitor_setup.add_argument("--splits", type=Path, default=None, help=SPLITS_HELP)
     monitor_setup.add_argument("--model", type=Path, required=True, help="Frozen model.joblib from train/demo")
     monitor_setup.add_argument("--output", type=Path, default=Path("artifacts/monitoring/reference"))
-    monitor_setup.add_argument("--seed", type=int, default=42, help="Patient split seed used by train")
+    monitor_setup.add_argument("--seed", type=int, default=42, help="Split seed for a folder --data (as used by train)")
     monitor_setup.add_argument("--fast-window-hours", type=int, default=defaults.fast_window_hours)
     monitor_setup.add_argument("--slow-window-hours", type=int, default=defaults.slow_window_hours)
     monitor_setup.add_argument("--min-observed-values", type=int, default=defaults.min_observed_values,
@@ -247,7 +248,9 @@ def main():
         "monitor-replay",
         help="Replay a held-out split through the frozen monitoring reference (aggregate outputs only)",
     )
-    monitor_replay.add_argument("--data", type=Path, required=True)
+    monitor_replay.add_argument("--data", type=Path, required=True, help=DATA_HELP)
+    monitor_replay.add_argument("--splits", type=Path, default=None,
+                                help="Saved split for a Parquet --data; must be the file the reference was built from")
     monitor_replay.add_argument("--model", type=Path, required=True)
     monitor_replay.add_argument("--reference", type=Path, required=True, help="monitoring_reference.json")
     monitor_replay.add_argument("--split", choices=REPLAY_SPLITS, default="external_test")
@@ -491,14 +494,16 @@ def main():
                 min_slow_septic_stays=args.min_slow_septic_stays,
                 min_subgroup_septic_stays=args.min_subgroup_septic_stays, null_windows=args.null_windows,
             )
-            reference = setup_monitoring(args.data, args.model, args.output, config, split_seed=args.seed)
+            reference = setup_monitoring(args.data, args.model, args.output, config, split_seed=args.seed,
+                                         splits_file=args.splits)
             print(f"Data mode: {reference['data_mode']}; model {reference['model_name']} "
                   f"(SHA-256 {reference['model_sha256'][:12]})")
             print("Reference: A train inputs; A validation scores, alerts and performance. No test data used.")
             print(f"Monitoring reference: {(args.output / 'monitoring_reference.json').resolve()}")
         elif args.command == "monitor-replay":
             check_split(args.split, args.after_freeze)  # M01: test splits only after the model is frozen
-            summary = replay_monitoring(args.data, args.model, args.reference, args.split, args.output)
+            summary = replay_monitoring(args.data, args.model, args.reference, args.split, args.output,
+                                        splits_file=args.splits)
             print("Research replay only; not live clinical monitoring. No automatic retraining.")
             for family, row in summary["families"].items():
                 print(f"{family:16s} {row['speed']:4s} owner={row['owner']:8s} "

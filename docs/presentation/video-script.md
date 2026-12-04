@@ -5,6 +5,15 @@ screen recordings, so **trim the script rather than speed up**. Numbers come fro
 (validation 3,051 stays, internal test 3,051, hospital B 20,000). **Check every number in the MLflow UI before you record.**
 Speakers follow the slide owners in [README.md](README.md); change them freely.
 
+> **Numbers, 2026-12-04:** the slides and sections 7 and 12 now use the submitted model, v9
+> (`numpy_random_forest`, [`reports/results`](../../reports/results/PROVENANCE.md)). Sections 6 and 8 still quote the
+> earlier AWS model v4. For v9:
+> - **Section 6:** random forest 0.381, gradient boosting 0.375 (within one standard error), 0.147 false alerts per
+>   non-septic patient-day, 57% early detection, Brier 0.133 to 0.020.
+> - **Section 8:** about a third of early-detectable stays caught at hospital B (35.4%), and utility 0.351 to 0.174.
+>
+> The 13-minute videos shared in the group chat follow their own script and quote the 26 Nov local run.
+
 ## 1. Running order
 
 | # | Segment | Speaker | Slide (source file) | On screen | Start | Length |
@@ -66,12 +75,13 @@ Skipped in the video, kept for questions (backup slides): `hospitalflow`, `pipel
 > It brings the Brier score from 0.137 down to 0.020, so a threshold of five percent means a real risk. The model choice was the easy part. Most of our work went into the splits, so that the numbers can be trusted.
 
 ### 7. The unseen hospital (Mashie, 1:00)
-> Now the real test: a hospital the model never saw. We scored the frozen model once on hospital A's test stays, and once on all twenty
-> thousand stays of hospital B. Utility falls from 0.351 to 0.255, and early detection from fifty-four to forty-seven percent. That drop is
-> expected: hospital B records far fewer blood gases and its vital signs differ. But two things held. False alerts stayed inside the
-> budget, at 0.14 per day, and the SIRS rule scored below zero at hospital B. So the model still helps, but less, and any new hospital
-> needs its own checks. We did not retune anything on hospital B, because then B would stop being a fair test. It is exactly the situation a
-> real hospital faces: a model arrives from somewhere else.
+> Now the real test: a hospital the model never saw. We scored the frozen model on hospital A's sealed test stays, and on all twenty
+> thousand stays of hospital B, which was never used to fit, calibrate or choose anything. Utility halves, from 0.351 to 0.174, and early
+> detection falls from fifty-four to thirty-five percent. Hospital B records far fewer blood gases, fewer of its stays turn septic, and the
+> threshold we set at A is too cautious there. But two things held. False alerts stayed inside the budget, at 0.08 per day, and the SIRS
+> rule scored below zero at hospital B. So the model still helps, but less, and any new hospital needs its own checks. We did not retune
+> anything on hospital B, because then B would stop being a fair test. It is exactly the situation a real hospital faces: a model arrives
+> from somewhere else.
 
 ### 8. If the model is wrong (Josh, 1:10)
 > Let us be clear about what is at stake. If the model misses a case, a patient gets no warning. At hospital B we catch fewer than half of
@@ -113,7 +123,9 @@ Say these over recordings 1 to 4 (section 5), about 20 seconds each:
 
 ### 12. Watching after release (Mashie, 0:35)
 > After release we watch at two speeds. Fast, without labels: input drift and the alert rate, in Evidently, compared with the training data.
-> Slow, once labels settle: utility and calibration. An alarm emails the owner, and a person decides about retraining. To fill the prediction log we built a replay that sends hospital B stays through the live service. Evidently needs about two hundred rows before a drift report means anything.
+> Slow, once labels settle: utility and calibration. At hospital B, missingness alarmed in 375 of 376 windows while the schema always
+> passed: the data looked valid, but what was measured had changed. An alarm emails the owner, and a person decides about retraining;
+> even an optional automatic training run cannot publish a model without approval. To fill the prediction log we built a replay that sends hospital B stays through the live service. Evidently needs about two hundred rows before a drift report means anything.
 
 *(Cut to recording 5, the Evidently dashboard, for the last 10 seconds.)*
 
