@@ -111,7 +111,7 @@ Slides 1, 2, 21 and 22 (cover, problem, lessons, close) are shared. leo assemble
 
 ## Mashie: replay, monitoring, risk and reporting
 
-Updated 2026-12-04 against `main` at `7aa4fe3`.
+Mohamad Aklamash Mohamad Shafiq, student ID 1011180. Updated 2026-12-04 against `main` at `7aa4fe3`.
 
 - **M02 Two-speed drift monitoring (done).** [monitoring/offline.py](src/sepsis_warning/monitoring/offline.py) with
   `monitor-setup` and `monitor-replay`, [test_monitoring.py](tests/test_monitoring.py) (20 tests) and
