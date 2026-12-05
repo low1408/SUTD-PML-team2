@@ -3,9 +3,9 @@
 <div style="display:grid;grid-template-columns:1fr 1fr;gap:32px">
 <div style="display:flex;flex-direction:column;gap:16px;background:#ffffff;padding:36px;border:1px solid #dcdfdc;border-radius:16px">
 <h3 style="font-size:32px;font-weight:600;color:#2c6285">Fairness check</h3>
-<p style="font-size:26px;line-height:1.45">Utility by sex: [__ vs __]</p>
-<p style="font-size:26px;line-height:1.45">Utility by age band: [__ / __ / __]</p>
-<p style="font-size:26px;line-height:1.45">[Largest gap and what it means; groups with too few septic stays are flagged]</p>
+<p style="font-size:26px;line-height:1.45">Utility by sex: 0.372 female, 0.388 male</p>
+<p style="font-size:26px;line-height:1.45">By age: 0.407 / 0.440 / 0.350 / 0.301 (&lt;45 to 80+)</p>
+<p style="font-size:26px;line-height:1.45">Largest gap: age, 0.139 (0.068 to 0.296); over-80s are under-alerted</p>
 </div>
 <div style="display:flex;flex-direction:column;gap:16px;background:#ffffff;padding:36px;border:1px solid #dcdfdc;border-radius:16px">
 <h3 style="font-size:32px;font-weight:600;color:#2c6285">Intended use</h3>
@@ -15,15 +15,15 @@
 </div>
 <div style="display:flex;flex-direction:column;gap:16px;background:#ffffff;padding:36px;border:1px solid #dcdfdc;border-radius:16px">
 <h3 style="font-size:32px;font-weight:600;color:#2c6285">Artefacts delivered</h3>
-<p style="font-size:26px;line-height:1.45">Model card, data card, risk register, runbook.</p>
+<p style="font-size:26px;line-height:1.45">Model card, risk register, monitoring plan, runbooks and data profile.</p>
 </div>
 <div style="display:flex;flex-direction:column;gap:16px;background:#ffffff;padding:36px;border:1px solid #dcdfdc;border-radius:16px">
 <h3 style="font-size:32px;font-weight:600;color:#2c6285">Known limitations</h3>
-<p style="font-size:26px;line-height:1.45">About half of early-detectable septic stays are still missed (47% at hospital B).</p>
+<p style="font-size:26px;line-height:1.45">Most early-detectable septic stays at hospital B are missed (35.4% caught).</p>
 <p style="font-size:26px;line-height:1.45">The label is a benchmark, not clinical truth; onset times are inferred.</p>
 <p style="font-size:26px;line-height:1.45">Retrospective data from two hospitals; sparse labs.</p>
 </div>
 </div>
-<p style="position:absolute;left:128px;bottom:64px;width:1664px;font-size:24px;color:#5b6870">20</p>
-<aside>Framed the way an architecture review board would ask: who uses it, what can go wrong, how we would know.</aside>
+<p style="position:absolute;left:128px;bottom:64px;width:1664px;font-size:24px;color:#5b6870">Fairness: model v9 on hospital A validation, hourly utility, 95% intervals from resampling whole stays · 20</p>
+<aside>Framed the way an architecture review board would ask: who uses it, what can go wrong, how we would know. The data records only age and sex, so ethnicity and other attributes cannot be checked. The sex gap is 0.016 (0.002 to 0.111). Age bands are &lt;45, 45-64, 65-79 and 80+; every group has at least 41 septic stays. Age-specific thresholds narrowed the gap on validation but are not part of v9.</aside>
 </section>

@@ -25,7 +25,7 @@ The slide text in the `.pptx` is part of the image, so text edits belong in `sou
 
 ## Still to fill in
 
-Bracketed placeholders (`[__]`) still mark results that need the MLflow runs or new runs: the SIRS AUROC and AUPRC, the logistic regression row and the gradient boosting columns other than utility on the model comparison slide, the SHAP drivers, the drift report numbers on the monitoring slide, the fairness gaps, and the presentation date. The slides on HMM and signature features (a local study that was not part of the AWS run) were removed. Slides after "If the model is wrong" moved down by one number.
+On 2026-12-04 every results slide (8, 12 to 15, 19 to 21 and the cover) was moved to the submitted model, v9 (`numpy_random_forest`, AWS run `c25799fb`, [`reports/results`](../../reports/results/PROVENANCE.md)), and the `.pptx` was rebuilt. Slide 15 shows grouped permutation importance; SHAP was not run. Still open: the presentation date on the cover, and the "work use case" line on the lessons slide. The slides on HMM and signature features (a local study that was not part of the AWS run) were removed. Slides after "If the model is wrong" moved down by one number.
 
 ## Slide owners
 

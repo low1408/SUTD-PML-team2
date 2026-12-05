@@ -1,14 +1,13 @@
 # Risk register (M05)
 
-> Historical snapshot from 2026-11-19. Owner and status fields record that
-> review only; they are not current approvals or live issue status. Use the
+> Owner and status fields are the maintainer's assessment at the last review;
+> they are not approvals or live issue status. Use the
 > [code map](agent-repository-guide.md) and [documentation index](README.md)
 > for current implementation and workflow guides.
 
-**Maintainer:** Mashie. **Last reviewed:** 2026-11-19 (second review, against
-`main` at `ee6ca9f`: after the NumPy models, the MLOps phases 1-4 and the M01
-replay tooling merged; no model has been frozen yet). **Status:** In review;
-owners must confirm their rows.
+**Maintainer:** Mashie. **Last reviewed:** 2026-12-04 (third review, before
+submission, against `main` at `7aa4fe3`: model v9 frozen and evaluated on
+2026-12-03, final report drafted). **Status:** owners confirm their rows.
 
 This register lists what could make the project's results wrong, unsafe to
 share, or unusable, and what is actually in place against each risk. A
@@ -38,49 +37,58 @@ before the deck freeze, and before submission (6 Dec 2026).
 
 ## What changed in this review
 
-- **Lower:** R01, R05, R10, R18, R19 and R22, because the tests, checks or
-  decisions they were waiting for are now on `main` (details below).
-- **Status improved, same rating:** R03, R11, R16, R17.
-- **Higher:** R21. The `deploy` workflow ran against an AWS account on
-  2026-11-19 (leo's fork), so "nothing is deployed" no longer holds.
-- **New:** R26 (a drift alarm can start retraining), R27 (contribution
-  records disagree), R28 (the written report has no owner).
-- **New exposure on existing rows:** R03 (several commands can read hospital B
-  labels), R13 (the client falls back to SIRS), R17 (CI is red on `main`), R20
-  (live drift checks use their own thresholds), R23 (LightGBM wording).
+Third review, 2026-12-04. Each changed row has a "2026-12-04" note in its
+details; the second review's changes are in the change log.
+
+- **Lower:** R25, because model v9 is frozen and evaluated; R28, because the
+  report has an owner and a full draft.
+- **Higher:** R12. The 80+ age band is under-alerted on validation (utility
+  0.301 against 0.440 for 45-64), so the risk is observed, not hypothetical.
+- **Status improved:** R27 (records corrected for Mashie's tasks; others to
+  follow).
+- **New evidence, same rating:**
+  - R03: five frozen models have scored hospital B.
+  - R08: the measured drop at B for v9.
+  - R17: CI is red on `main` at pylint; a fix is ready.
+  - R20: monitoring now pins its split, but the v9 drift report names a
+    different bundle.
+  - R23: the deck moved from v4 to v9 in this change; the videos, two script
+    sections and the report still have slips.
+  - R24: the model card now exists.
+  - R26: the report recommends removing or fixing the retrain trigger.
 
 ## Summary
 
 | ID | Category | Risk | L | I | Rating | Owner | Status | Change |
 |---|---|---|---:|---:|---:|---|---|---|
-| R01 | Leakage | Future observations leak into features or scores | 1 | 3 | 3 Medium | Jawad | Mitigated (owner to confirm) | lower |
+| R01 | Leakage | Future observations leak into features or scores | 1 | 3 | 3 Medium | Jawad | Mitigated (owner to confirm) | same |
 | R02 | Leakage | Same stay or person on both sides of a split | 2 | 2 | 4 Medium | Edwin | Partly mitigated | same |
-| R03 | Leakage | Held-out outcomes influence choices; repeated looks at hospital B | 2 | 3 | 6 High | Kaiyuan, Mashie | Partly mitigated | status |
+| R03 | Leakage | Held-out outcomes influence choices; repeated looks at hospital B | 2 | 3 | 6 High | Kaiyuan, Mashie | Partly mitigated | same |
 | R04 | Leakage | Challenge label misused or re-shifted; censored onsets | 2 | 2 | 4 Medium | Mashie | Partly mitigated | same |
-| R05 | Data quality | Invalid or implausible raw values | 1 | 2 | 2 Low | Edwin | Partly mitigated | lower |
+| R05 | Data quality | Invalid or implausible raw values | 1 | 2 | 2 Low | Edwin | Partly mitigated | same |
 | R06 | Data quality | Heavy missingness and imputation choices bias the model | 3 | 2 | 6 High | Jawad | Partly mitigated | same |
 | R07 | Data quality | Synthetic, subset or untraceable results reported as evidence | 2 | 3 | 6 High | Kaiyuan, Mashie | Partly mitigated | same |
 | R08 | Source shift | Model does not transfer from hospital A to B | 3 | 3 | 9 High | Mashie | Partly mitigated | same |
 | R09 | Source shift | Upstream feed changes in deployment (units, fields, outages) | 2 | 2 | 4 Medium | Edwin, Mashie | Partly mitigated | same |
-| R10 | Privacy | Patient data or patient-level outputs leave the local machine | 1 | 3 | 3 Medium | Edwin (all) | Partly mitigated | lower |
-| R11 | Privacy | Scoring API reachable without proper authentication | 1 | 3 | 3 Medium | leo | Partly mitigated | status |
-| R12 | Fairness | Unequal performance by sex or age; groups too small to judge | 2 | 3 | 6 High | Kaiyuan | Open | same |
+| R10 | Privacy | Patient data or patient-level outputs leave the local machine | 1 | 3 | 3 Medium | Edwin (all) | Partly mitigated | same |
+| R11 | Privacy | Scoring API reachable without proper authentication | 1 | 3 | 3 Medium | leo | Partly mitigated | same |
+| R12 | Fairness | Unequal performance by sex or age; groups too small to judge | 3 | 3 | 9 High | Kaiyuan | Partly mitigated | higher |
 | R13 | Alert fatigue | Too many false alerts; budget not clinically set | 3 | 2 | 6 High | Kaiyuan | Partly mitigated | same |
 | R14 | Licensing | Dataset licence notices disagree (CC BY 4.0 vs ODbL) | 2 | 2 | 4 Medium | Edwin | Open | same |
 | R15 | Licensing | Third-party icons and cited figures in the deck | 1 | 1 | 1 Low | Mashie | Partly mitigated | same |
-| R16 | Operational | Loading an untrusted or wrong model file | 1 | 3 | 3 Medium | leo | Mitigated (owner to confirm) | status |
-| R17 | Operational | Results cannot be reproduced; quality gate red | 2 | 2 | 4 Medium | leo | Partly mitigated | status |
-| R18 | Operational | Full-cohort runs exhaust memory or time | 1 | 2 | 2 Low | Jawad, Kaiyuan | Mitigated (owner to confirm) | lower |
-| R19 | Operational | Duplicate feature and metric code drifts (training/serving skew) | 1 | 2 | 2 Low | Jawad | Mitigated (owner to confirm) | lower |
+| R16 | Operational | Loading an untrusted or wrong model file | 1 | 3 | 3 Medium | leo | Mitigated (owner to confirm) | same |
+| R17 | Operational | Results cannot be reproduced; quality gate red | 2 | 2 | 4 Medium | leo | Partly mitigated | same |
+| R18 | Operational | Full-cohort runs exhaust memory or time | 1 | 2 | 2 Low | Jawad, Kaiyuan | Mitigated (owner to confirm) | same |
+| R19 | Operational | Duplicate feature and metric code drifts (training/serving skew) | 1 | 2 | 2 Low | Jawad | Mitigated (owner to confirm) | same |
 | R20 | Operational | Monitoring raises false alarms, misses drift, or is inconsistent | 2 | 2 | 4 Medium | Mashie, leo | Partly mitigated | same |
-| R21 | Operational | Cloud cost and retained resources | 2 | 2 | 4 Medium | leo | Open | higher |
-| R22 | Compliance | Work breaks the course rules (no deep learning) | 1 | 3 | 3 Medium | Josh, team | Mitigated | lower |
+| R21 | Operational | Cloud cost and retained resources | 2 | 2 | 4 Medium | leo | Open | same |
+| R22 | Compliance | Work breaks the course rules (no deep learning) | 1 | 3 | 3 Medium | Josh, team | Mitigated | same |
 | R23 | Communication | Deck or report makes unsupported or inconsistent claims | 3 | 2 | 6 High | Mashie | Open | same |
 | R24 | Clinical misuse | Scores read as a diagnosis or a validated six-hour risk | 1 | 3 | 3 Medium | Mashie | Partly mitigated | same |
-| R25 | Delivery | No frozen model yet; dependent evaluation runs late | 3 | 2 | 6 High | Mashie, team | Open | same |
-| R26 | Operational | A drift alarm can start retraining automatically | 2 | 2 | 4 Medium | leo, Mashie | Open | new |
-| R27 | Communication | Contribution and status records disagree or misattribute work | 3 | 2 | 6 High | leo, each owner | Open | new |
-| R28 | Delivery | The written report (30% of the grade) has no owner or draft | 3 | 3 | 9 High | Team | Open | new |
+| R25 | Delivery | No frozen model yet; dependent evaluation runs late | 1 | 2 | 2 Low | Mashie, team | Mitigated | lower |
+| R26 | Operational | A drift alarm can start retraining automatically | 2 | 2 | 4 Medium | leo, Mashie | Open | same |
+| R27 | Communication | Contribution and status records disagree or misattribute work | 3 | 2 | 6 High | leo, each owner | Partly mitigated | status |
+| R28 | Delivery | The written report (30% of the grade) has no owner or draft | 2 | 2 | 4 Medium | Team | Partly mitigated | lower |
 
 ## Details
 
@@ -145,6 +153,16 @@ before the deck freeze, and before submission (6 Dec 2026).
 - **Next action:** record the freeze (bundle SHA-256 and date) in the tracker
   before any B run; run hospital B once, through one command, and report
   every look that happened.
+- **2026-12-04:**
+  - v9's frozen evaluation scored B once (2026-12-03). Across the project,
+    though, B has been scored by five frozen models on AWS (v3, v4 and v5
+    random forest: utility 0.255; v7: 0.199; v9: 0.174) and by the local
+    gradient-boosting run (0.234).
+  - v9 has the lowest B utility of these, so the move to v9 (the course's
+    hand-written-model requirement) did not favour B.
+  - The final report says B was "held out completely" and "scored once". It
+    should add that B was explored earlier and scored by earlier versions, so
+    it is exploratory external evidence.
 
 ### R04. Challenge label misused or re-shifted; censored onsets (Leakage)
 
@@ -222,6 +240,19 @@ before the deck freeze, and before submission (6 Dec 2026).
   report degradation, do not retune on B.
 - **Remaining exposure:** no model result at B yet (waits for the freeze, R25);
   no domain adaptation is planned; a single B estimate from one public cohort.
+- **2026-12-04:** observed for v9:
+  - utility 0.351 on internal test against 0.174 at B, and early detection
+    53.9% against 35.4%;
+  - the fixed 0.05 threshold uses less than half of the alert budget at B
+    (0.084 false alerts per non-septic patient-day);
+  - 223 of B's 1,142 septic stays are positive from their first hour.
+
+  The drop is reported, not tuned away. Still missing: intervals for the B
+  results (`evaluate` exports point estimates only; the M01 `monitor-replay`
+  comparison with stay-bootstrap intervals has not been run for v9, because
+  the v9 bundle is only in the private bucket). The rating stays 9 High,
+  because the shift is real and a new hospital would need local
+  recalibration.
 
 ### R09. Upstream feed changes in deployment (Source shift)
 
@@ -243,7 +274,7 @@ before the deck freeze, and before submission (6 Dec 2026).
   model files are committed, uploaded or synchronised.
 - **In place:** `.gitignore` covers `data/`, `artifacts/`, `*.psv`,
   `*.joblib`, `*.pkl`, credentials and local chat exports; CI fails if data or
-  model files are committed ([tests.yml](../.github/workflows/tests.yml));
+  model files are committed ([1-ci-build.yml](../.github/workflows/1-ci-build.yml));
   committed notebooks have no saved outputs; committed figures and CSVs are
   aggregates; monitoring and M01 outputs are aggregate-only (tested); the
   prediction log stores a hashed stay ID and no measurement values
@@ -263,7 +294,7 @@ before the deck freeze, and before submission (6 Dec 2026).
   by default; the Lambda function URL uses IAM authentication
   ([serverless.yaml](../infra/cloudformation/serverless.yaml)); deployment is
   started by hand only and does nothing until an OIDC deploy role is set as a
-  repository variable ([deploy.yml](../.github/workflows/deploy.yml)).
+  repository variable ([2-env-lifecycle.yml](../.github/workflows/2-env-lifecycle.yml)).
 - **Remaining exposure:** no user-level authentication (OAuth2 is a design,
   not built); the `deploy` workflow ran in leo's fork on 2026-11-19 and its
   "Stack and images" step succeeded (model publish and serving were skipped),
@@ -281,6 +312,18 @@ before the deck freeze, and before submission (6 Dec 2026).
 - **Remaining exposure:** no fairness report exists for any real model (K06 is
   in progress on `main`, "In review" only in the open PR #80); other
   attributes cannot be assessed with this data.
+- **2026-12-04 (higher, 9 High):** the v9 audit exists
+  ([subgroup_table.md](../reports/results/subgroup_table.md), report
+  section 7.4).
+  - **Sex:** no meaningful gap (utility gap 0.016, interval 0.002 to 0.111).
+  - **Age:** patients 80 and over are under-alerted (utility 0.301 against 0.440
+    for 45-64; gap 0.139, interval 0.068 to 0.296; the fewest alerts, 0.110 per
+    non-septic patient-day).
+  - **Ablation:** a validation-only study found that age-specific thresholds
+    narrow the gap. It is not part of v9, and the 80+ AUROC did not improve with
+    any training change.
+  - **Remaining exposure:** v9 as frozen under-serves older patients; no test-split
+    subgroup tables; most attributes are absent.
 
 ### R13. Too many false alerts (Alert fatigue)
 
@@ -344,7 +387,7 @@ before the deck freeze, and before submission (6 Dec 2026).
   `uv.lock` (the old `poetry.lock` is gone); seeds, package versions, split and
   data hashes and a feature-contract hash in every run's manifest; CI runs
   lint, type checks, the tests, the causal-feature script and the synthetic
-  demo on every PR ([tests.yml](../.github/workflows/tests.yml)).
+  demo on every PR ([1-ci-build.yml](../.github/workflows/1-ci-build.yml)).
 - **Remaining exposure:**
   - CI on `main` has failed since 2026-11-17 at the "Known vulnerabilities in
     the locked dependencies" step (`pip-audit`), so the gate is red.
@@ -355,6 +398,19 @@ before the deck freeze, and before submission (6 Dec 2026).
   - [testing/real-data.md](testing/real-data.md) still lists
     `held_out_predictions.csv` as a `train` output, which `train` no longer
     writes.
+- **2026-12-04:**
+  - **Reproducibility:** v9 records its commit, data and split hashes, package
+    versions and environment ([PROVENANCE.md](../reports/results/PROVENANCE.md)),
+    and the report gives the commands.
+  - **CI:** red on `main` since `67798c3` (2026-12-03), because pylint fails on
+    two scripts added this week (a line over 180 characters in
+    `scripts/age_bias_ablation.py`, a `dict()` call in
+    `scripts/generate_pipeline_diagram.py`). Pylint stops the job, so the unit
+    tests do not run. Behind it, `test_registry` failed: the new 0.001
+    threshold grid put several thresholds on one MLflow curve step. Both are
+    fixed in the same change as this review (steps are now threshold x 1000).
+  - **Image prebuild:** also fails, at the AWS target step, which needs the
+    fork's credentials.
 
 ### R18. Full-cohort runs exhaust memory or time (Operational)
 
@@ -395,6 +451,21 @@ before the deck freeze, and before submission (6 Dec 2026).
     `monitoring_reference.json`, and the monitoring plan does not describe it.
   - The real-data reference is not built; owners and floors await team
     review; the stream is simulated, so gradual drift is not exercised.
+- **2026-12-04:**
+  - **Fixed:** the final-report review found that a seed-7 model accepted a
+    seed-42 reference. `monitor-setup` and `monitor-replay` now read the saved
+    `splits.csv` for a Parquet input, record its SHA-256 in the reference,
+    refuse a split that differs from the model's manifest, and refuse a replay
+    on a different split. Tested in
+    [test_monitoring.py](../tests/test_monitoring.py).
+  - **Holds for v9:** the input checks on B (missingness alarms in 375 of 376
+    windows, input drift in 313) read only inputs, so they hold for v9.
+  - **Not replayed for v9:** the slow checks.
+  - **Bundle mismatch:** the v9 Evidently summary
+    ([metrics.json](../reports/results/monitoring/metrics.json)) names serving
+    bundle `e219c5a4199e`, which is not the frozen evaluation's bundle
+    `09426145…`; v4's summary had the same mismatch. Confirm which file served
+    those predictions before quoting its score drift for v9.
 
 ### R21. Cloud cost and retained resources (Operational)
 
@@ -436,6 +507,19 @@ before the deck freeze, and before submission (6 Dec 2026).
   - GitHub issue titles still use the old slide numbers (for example #44
     "slides 10, 12, 15, 16"; the deck assigns 13, 15, 19, 20).
   - The `.pptx` has not been rebuilt since slide 14 changed.
+- **2026-12-04:**
+  - **Fixed in the deck:** the deck quoted model v4 (B utility 0.255) and
+    still had placeholders, while the report uses v9 (B utility 0.174).
+    Slides 8, 12 to 15, 19 to 21 and the cover now use v9, slide 15 shows
+    permutation importance instead of the planned SHAP, the cover no longer
+    says "6 hours before sepsis onset", "5-fold" is now 3-fold (the tuning
+    actually used), and the `.pptx` is rebuilt.
+  - **Still open:**
+    - the recorded videos quote the 26 Nov local run, not v9;
+    - script sections 6 and 8 quote v4 (a note lists the v9 values);
+    - the cover date and the lessons slide's "work use case" line;
+    - the report says the NumPy forest imputes missing labs with training
+      medians, but it does not (missing values get their own branch).
 
 ### R24. Scores read as a diagnosis or a validated six-hour risk (Clinical misuse)
 
@@ -446,6 +530,8 @@ before the deck freeze, and before submission (6 Dec 2026).
   results ([reporting/model_card.py](../src/sepsis_warning/reporting/model_card.py)).
 - **Remaining exposure:** the written model card (M04) does not exist yet;
   cover-slide wording (R04).
+- **2026-12-04:** the written model card exists ([model-card.md](model-card.md)):
+  intended use, out-of-scope uses, label semantics and limits for v9.
 
 ### R25. No frozen model yet; dependent evaluation runs late (Delivery)
 
@@ -460,6 +546,12 @@ before the deck freeze, and before submission (6 Dec 2026).
   "In progress" on `main` and "In review" only in the open PR #80; no
   real-data model is registered. Agree the candidate, the run, the reviewer
   and a freeze date at the next team check.
+- **2026-12-04 (lower, Mitigated):** model v9 (`numpy_random_forest`) was
+  approved and frozen on 2026-12-03, and its single test evaluation is in
+  [reports/results_test](../reports/results_test/evaluation_metrics.json). The
+  model card, fairness audit and report use it. Residual: the B replay with
+  intervals (M01) and the v9 monitoring reference (M02) need the v9 bundle,
+  which is only in the private bucket.
 
 ### R26. A drift alarm can start retraining automatically (Operational)
 
@@ -474,6 +566,12 @@ before the deck freeze, and before submission (6 Dec 2026).
   deciding to retrain, which conflicts with the M02 plan. Decide as a team:
   remove the option, or document it in the monitoring plan as an exception
   with its approval step.
+- **2026-12-04:** the final report (section 9, gate 4) recommends aligning
+  the retrain trigger's payload with the ECS pipeline's parameters or removing
+  the trigger. Its payload in `observability.yaml` lacks `numpy_models` and
+  `search`, which the ECS pipeline reads (`$.numpy_models`, `$.search`), so an
+  enabled trigger would most likely fail at that step rather than train the
+  intended model. The option is off by default. Still open.
 
 ### R27. Contribution and status records disagree or misattribute work (Communication)
 
@@ -489,6 +587,16 @@ before the deck freeze, and before submission (6 Dec 2026).
     PR #81) needs to be credited correctly.
 - **Next action:** one source of truth (TEAM-TASKS), merged before the
   contributions section of the report is written.
+- **2026-12-04:** observed in the final report's contribution table.
+  - **Mashie's row** credited the hospital B comparison, the `--after-freeze`
+    guard, `model_card.py` and deck coordination, which are leo's work, and said
+    25 risks.
+  - **Kaiyuan's row** credits `subgroup_rows`/`subgroup_gap`, which are in
+    M02's [monitoring/offline.py](../src/sepsis_warning/monitoring/offline.py)
+    (#52).
+  - **Done:** Mashie's report row, contributions entry and M rows are corrected;
+    the other owners should check theirs against `git log` before the PDF is
+    exported.
 
 ### R28. The written report has no owner or draft (Delivery)
 
@@ -502,6 +610,15 @@ before the deck freeze, and before submission (6 Dec 2026).
   patterns).
 - **Remaining exposure:** unassigned work with 17 days to submission. Assign
   an owner and sections at the next team check.
+- **2026-12-04 (lower, 4 Medium):** Kaiyuan owns
+  [reports/final/report.md](../reports/final/report.md), which covers all 11
+  sections, figures with recreate commands, a pipeline diagram and member
+  contributions. Remaining:
+  - names and student IDs are placeholders;
+  - at about 11,500 words with 13 figures, it will run well past the brief's
+    10-15 pages unless parts move to an appendix;
+  - a few factual slips: the NumPy forest does not impute missing values; B was
+    scored by earlier versions; and the contribution rows (R27).
 
 ## Change log
 
@@ -509,3 +626,4 @@ before the deck freeze, and before submission (6 Dec 2026).
 |---|---|---|
 | 2026-11-08 | First version: 25 risks from a full repository review | Mashie |
 | 2026-11-19 | Second review against `main` at `ee6ca9f`: six risks lowered, R21 raised, four statuses improved, R26-R28 added, new exposure recorded on R03, R13, R17, R20, R23 | Mashie |
+| 2026-12-04 | Third review against `main` at `7aa4fe3` (model v9 frozen): R25 and R28 lowered, R12 raised, R27 status improved, new evidence on R03, R08, R17, R20, R23, R24, R26 | Mashie |
