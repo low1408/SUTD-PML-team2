@@ -114,7 +114,9 @@ them. Freeze features, calibration, model, and alert policy before calling
 `evaluate` on either test split; do not retune against hospital B and describe
 it as an untouched test.
 
-The detailed project report is a draft at
-[`reports/final/report.md`](reports/final/report.md). Consult the documentation
-index for experiment design, infrastructure, operational details, and archived
-project records.
+## Deliverables & documentation
+
+- **Final submission report:** [`reports/final/report_submission.pdf`](reports/final/report_submission.pdf) ([HTML/Markdown source](reports/final/report_submission_html.md))
+- **Final presentation slides (28 slides with embedded demo videos):** [GitHub Release `v1.0-submission`](https://github.com/low1408/SUTD-PML-team2/releases/tag/v1.0-submission)
+- **Model card (v9):** [`docs/model-card.md`](docs/model-card.md) · **Team contributions:** [`contributions.md`](contributions.md)
+- **Full documentation index:** [`docs/README.md`](docs/README.md) (experiment design, infrastructure, operational details, and archived project records)

@@ -55,10 +55,10 @@ most visitors do not need to read every document.
 
 ## Reports and reference material
 
-- [Final report draft](../reports/final/report.md).
-- [Final validation record](../reports/2026-11-26-final-validation/report.md) —
-  a dated evidence snapshot; some supporting run artifacts were local and are
-  not committed.
+- [Final report](../reports/final/report_submission_html.md) (and submission PDF
+  [report_submission.pdf](../reports/final/report_submission.pdf)).
+- [Canonical AWS v9 provenance and results](../reports/results/PROVENANCE.md) —
+  validation metrics, tuning logs, and held-out frozen evaluation evidence.
 - [Presentation source and rebuild instructions](presentation/README.md).
 - [Model card](model-card.md): the submitted model v9's intended use, data,
   metrics, subgroups, monitoring and limits.

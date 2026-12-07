@@ -250,7 +250,7 @@ def main():
         "  last (ffill), missing_now,\n"
         "  never_seen, hrs_since,\n"
         "  6 h mean, std, change, cnt\n"
-        "• 4 static (Age, Sex, etc.)\n"
+        "• 4 static/time (Age, ICULOS...)\n"
         "• Unit1 / Unit2 excluded",
         badge="3",
     )
@@ -265,9 +265,9 @@ def main():
         "Pure-NumPy model suite\n"
         "• LR, Random Forest, GBDT\n"
         "  + Constant Prior & SIRS\n"
-        "• 3-fold stay-grouped CV\n"
-        "  on Train only (AP metric)\n"
-        "• Train-only median impute\n"
+        "• 3-fold stay-grouped CV (AP)\n"
+        "• Train median impute (LR);\n"
+        "  missing-value bin (trees)\n"
         "• MLflow tracking + lineage",
         badge="4",
     )
@@ -281,7 +281,7 @@ def main():
         "Frozen estimator on Cal split\n"
         "• 3,051 Hospital A stays\n"
         "• Sigmoid calibration fit\n"
-        "  without refitting base trees\n"
+        "  without refitting base models\n"
         "• Selected RF Brier score:\n"
         "  0.1332 -> 0.0201\n"
         "  (prior baseline: 0.0213)",
@@ -335,7 +335,7 @@ def main():
         "FastAPI + Docker / AWS ECS\n"
         "• SHA-256 verified bundle load\n"
         "• Shared build_features() code\n"
-        "• 24 h stay p50 41 ms (2 vCPU)\n"
+        "• Demo p50 41 ms (24 h, 2 vCPU)\n"
         "• Two-speed drift monitor:\n"
         "  Fast: schema, missing, PSI\n"
         "  Slow: settled-label utility/cal",
