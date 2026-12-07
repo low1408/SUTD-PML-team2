@@ -15,6 +15,8 @@ import numpy as np
 import pandas as pd
 
 from sepsis_warning.data import generate_synthetic, load_patients, split_patients
+from sepsis_warning.data.prepare import prepare_parquet
+from sepsis_warning.data.splits import write_splits
 from sepsis_warning.evaluation import hospital_comparison
 from sepsis_warning.features import META, feature_table
 from sepsis_warning.models.factory import candidate_models, fit_calibrated
@@ -36,7 +38,9 @@ from sepsis_warning.monitoring import (
     psi,
     quantile_edges,
     reference_from_cohorts,
+    replay_monitoring,
     run_monitoring,
+    setup_monitoring,
     subgroup_rows,
 )
 
@@ -295,6 +299,39 @@ class Monitoring(unittest.TestCase):
                                    "--reference", str(reference_path), "--split", "validation",
                                    "--output", str(self.root / "guard_out2"))
         self.assertEqual(wrong_split.returncode, 2)
+
+    def test_saved_split_is_pinned_in_the_reference_and_checked_on_replay(self):
+        folder = self.root / "pinned"
+        parquet = folder / "combined.parquet"
+        prepare_parquet(self.data, parquet)
+        write_splits(parquet, folder / "splits.csv", 42)
+        write_splits(parquet, folder / "other_splits.csv", 7)
+        reference = setup_monitoring(parquet, self.model_path, folder / "reference", CONFIG)
+        self.assertEqual(reference["splits_csv_sha256"], file_sha256(folder / "splits.csv"))
+        self.assertIsNone(reference["split_seed"])
+        reference_path = folder / "reference" / "monitoring_reference.json"
+        with self.assertRaisesRegex(ValueError, "split file"):
+            replay_monitoring(parquet, self.model_path, reference_path, "external_test", folder / "other",
+                              splits_file=folder / "other_splits.csv")
+        with self.assertRaisesRegex(ValueError, "split file"):
+            replay_monitoring(self.data, self.model_path, reference_path, "external_test", folder / "folder")
+        summary = replay_monitoring(parquet, self.model_path, reference_path, "external_test", folder / "replay")
+        self.assertEqual(summary["split"], "external_test")
+
+    def test_setup_refuses_a_split_the_model_was_not_trained_on(self):
+        # The robustness probe from the final-report review: a seed-7 model must not get a seed-42 reference.
+        seed7 = self.root / "seed7.joblib"
+        joblib.dump({**self.bundle, "manifest": {"lineage": {"seed": 7}}}, seed7)
+        with self.assertRaisesRegex(ValueError, "seed 7"):
+            setup_monitoring(self.data, seed7, self.root / "seed7_reference", CONFIG, split_seed=42)
+        folder = self.root / "pinned_model"
+        parquet = folder / "combined.parquet"
+        prepare_parquet(self.data, parquet)
+        write_splits(parquet, folder / "splits.csv", 42)
+        other = self.root / "other_split.joblib"
+        joblib.dump({**self.bundle, "manifest": {"lineage": {"splits_csv_sha256": "0" * 64}}}, other)
+        with self.assertRaisesRegex(ValueError, "not the split the model was trained"):
+            setup_monitoring(parquet, other, folder / "reference", CONFIG)
 
     def test_setup_refuses_too_small_validation_windows(self):
         result = self.run_cli("monitor-setup", "--data", str(self.data), "--model", str(self.model_path),

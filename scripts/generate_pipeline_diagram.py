@@ -196,7 +196,7 @@ def main():
         color="#b84f1e",
         ha="center",
         va="center",
-        bbox=dict(boxstyle="round,pad=0.30", facecolor="#f5f3ee", edgecolor="#b84f1e", lw=1.1),
+        bbox={"boxstyle": "round,pad=0.30", "facecolor": "#f5f3ee", "edgecolor": "#b84f1e", "lw": 1.1},
         zorder=6,
     )
 

@@ -262,7 +262,7 @@ class LineageTests(unittest.TestCase):
         self.assertFalse(set(fake.artifacts) & NEVER_LOGGED)
         curve = [value for kind, value in fake.calls if kind == "metric" and value[0].startswith("validation_sweep.")]
         utility = [(step, value) for name, value, step in curve if name == "validation_sweep.utility"]
-        self.assertEqual(utility, [(0, 0.30), (50, 0.20), (101, 0.0)])   # step = threshold x 100
+        self.assertEqual(utility, [(0, 0.30), (500, 0.20), (1010, 0.0)])   # step = threshold x 1000
         self.assertEqual({name for name, _, _ in curve}, {
             "validation_sweep.utility", "validation_sweep.early_detection_recall",
             "validation_sweep.false_alert_events_per_nonseptic_patient_day"})
@@ -331,7 +331,7 @@ class LineageInMlflowTests(unittest.TestCase):
         self.assertEqual(tags["mlflow.data.context"], "validation")
         self.assertEqual(json.loads(inputs["validation"].dataset.profile)["num_rows"], 1)   # one summary row, not patient rows
         history = self.client.get_metric_history(run_id, "validation_sweep.utility")
-        self.assertEqual([(m.step, m.value) for m in history], [(0, 0.30), (50, 0.20), (101, 0.0)])
+        self.assertEqual([(m.step, m.value) for m in history], [(0, 0.30), (500, 0.20), (1010, 0.0)])
         names = {item.path for item in self.client.list_artifacts(run_id)}
         self.assertIn("feature_importance.csv", names)
         self.assertFalse(names & NEVER_LOGGED)
