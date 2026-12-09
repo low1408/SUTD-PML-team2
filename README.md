@@ -22,23 +22,13 @@ the same bed stays quiet for 6 hours (cooldown).
 
 - **Open the interactive page:**
   [`docs/design/ward-replay-api-synthetic.html`](docs/design/ward-replay-api-synthetic.html).
-  Open it in a browser and press **Play** or drag the hour slider; the bundled
-  preview works offline. Tick **Show outcomes (hindsight)** to see which beds
-  really became septic. **Score via Lambda** optionally sends only the
-  synthetic vitals to the configured scoring URL and replaces the preview
-  scores with API results.
-- **What it uses:** invented (synthetic) patients. The bundled preview uses a
-  random forest trained on synthetic data; live mode uses whichever model is
-  loaded by the configured scoring API, which may be trained on real data.
-  Model outputs on invented data are a software demo, not clinical evidence.
-  Real patient pages are never committed.
-- **Before live browser scoring:** host the page over HTTPS and configure the
-  scoring Function URL's CORS allowlist for that exact page origin, `GET` and
-  `POST`, and the `content-type` request header. The current SAM template uses
-  IAM authentication, which browser JavaScript cannot safely sign; direct
-  browser scoring therefore also requires an explicitly public Function URL.
-  Do not put AWS credentials in the page. Each `/score` request uses a generated
-  demo ID and may write synthetic alert rows to the API's alert ledger.
+  Download it and open it in any browser (no server or internet needed), then
+  press **Play** or drag the hour slider. Tick **Show outcomes (hindsight)** to
+  see which beds really became septic.
+- **What it uses:** invented (synthetic) patients and a random forest with the
+  final v9 settings, trained on synthetic data and served by our FastAPI
+  scoring service. It shows the software working end to end; it is not
+  evidence of clinical performance. Real patient pages are never committed.
 - **Rebuild it through the API yourself:**
 
 ```bash
@@ -89,7 +79,7 @@ not evidence of model performance.
 | Track experiments and review models | [MLflow and registry](docs/mlflow.md) |
 | Run the scoring API or local Docker stack | [Serving](docs/serving.md), [local production-like stack](docs/local-production.md) |
 | Review monitoring and runbooks | [Monitoring plan](docs/monitoring-plan.md), [runbooks](docs/runbooks/README.md) |
-| Run the four GitHub workflows (deploy, train and release, demo and monitor) | [Run order](docs/RUN-ORDER.md), [every choice and the GitHub setup](docs/WORKFLOWS.md) | for old github action runs check - https://github.com/leothelucifer/SUTD-PML-team2/actions/
+| Run the four GitHub workflows (deploy, train and release, demo and monitor) | [Run order](docs/RUN-ORDER.md), [every choice and the GitHub setup](docs/WORKFLOWS.md) |
 | Understand CI/CD | [CI/CD guide](docs/cicd.md) |
 | Set up AWS or inspect infrastructure | [Deploy to an AWS account](docs/deploy-to-any-account.md), [CloudFormation](infra/cloudformation/README.md) |
 | Browse all documentation | [Documentation index](docs/README.md) |
