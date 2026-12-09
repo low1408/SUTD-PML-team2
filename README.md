@@ -40,7 +40,7 @@ not evidence of model performance.
 | Track experiments and review models | [MLflow and registry](docs/mlflow.md) |
 | Run the scoring API or local Docker stack | [Serving](docs/serving.md), [local production-like stack](docs/local-production.md) |
 | Review monitoring and runbooks | [Monitoring plan](docs/monitoring-plan.md), [runbooks](docs/runbooks/README.md) |
-| Run the four GitHub workflows (deploy, train and release, demo and monitor) | [Run order](docs/RUN-ORDER.md), [every choice and the GitHub setup](docs/WORKFLOWS.md) |
+| Run the four GitHub workflows (deploy, train and release, demo and monitor) | [Run order](docs/RUN-ORDER.md), [every choice and the GitHub setup](docs/WORKFLOWS.md) | for old github action runs check - https://github.com/leothelucifer/SUTD-PML-team2/actions/
 | Understand CI/CD | [CI/CD guide](docs/cicd.md) |
 | Set up AWS or inspect infrastructure | [Deploy to an AWS account](docs/deploy-to-any-account.md), [CloudFormation](infra/cloudformation/README.md) |
 | Browse all documentation | [Documentation index](docs/README.md) |
