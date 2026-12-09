@@ -61,6 +61,10 @@ PhysioNet download or AWS account. Choose a new output directory if that path
 already exists. Synthetic results validate software behavior only; they are
 not evidence of model performance.
 
+Demo UI on AWS -  http://13.236.10.218:8080
+MLFlow on AWS - http://16.178.222.241:5000
+Evidently AI - http://54.79.166.227:8000
+
 ## Find the right guide
 
 | Goal | Start here |
