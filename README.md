@@ -22,13 +22,23 @@ the same bed stays quiet for 6 hours (cooldown).
 
 - **Open the interactive page:**
   [`docs/design/ward-replay-api-synthetic.html`](docs/design/ward-replay-api-synthetic.html).
-  Download it and open it in any browser (no server or internet needed), then
-  press **Play** or drag the hour slider. Tick **Show outcomes (hindsight)** to
-  see which beds really became septic.
-- **What it uses:** invented (synthetic) patients and a random forest with the
-  final v9 settings, trained on synthetic data and served by our FastAPI
-  scoring service. It shows the software working end to end; it is not
-  evidence of clinical performance. Real patient pages are never committed.
+  Open it in a browser and press **Play** or drag the hour slider; the bundled
+  preview works offline. Tick **Show outcomes (hindsight)** to see which beds
+  really became septic. **Score via Lambda** optionally sends only the
+  synthetic vitals to the configured scoring URL and replaces the preview
+  scores with API results.
+- **What it uses:** invented (synthetic) patients. The bundled preview uses a
+  random forest trained on synthetic data; live mode uses whichever model is
+  loaded by the configured scoring API, which may be trained on real data.
+  Model outputs on invented data are a software demo, not clinical evidence.
+  Real patient pages are never committed.
+- **Before live browser scoring:** host the page over HTTPS and configure the
+  scoring Function URL's CORS allowlist for that exact page origin, `GET` and
+  `POST`, and the `content-type` request header. The current SAM template uses
+  IAM authentication, which browser JavaScript cannot safely sign; direct
+  browser scoring therefore also requires an explicitly public Function URL.
+  Do not put AWS credentials in the page. Each `/score` request uses a generated
+  demo ID and may write synthetic alert rows to the API's alert ledger.
 - **Rebuild it through the API yourself:**
 
 ```bash
@@ -60,6 +70,11 @@ The demo generates synthetic data and writes to `artifacts/demo/`. It needs no
 PhysioNet download or AWS account. Choose a new output directory if that path
 already exists. Synthetic results validate software behavior only; they are
 not evidence of model performance.
+
+## Live dashboards
+
+- **Evidently AI:** [http://54.79.166.227:8000/](http://54.79.166.227:8000/)
+- **MLflow:** [http://16.178.222.241:5000](http://16.178.222.241:5000)
 
 ## Find the right guide
 

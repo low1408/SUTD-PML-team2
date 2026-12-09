@@ -10,8 +10,9 @@ onset, false alerts per non-septic patient-day against the 0.2 budget, and
 which septic beds were warned in the 12 hours before onset.
 
 A synthetic version for slides is committed at
-[`docs/design/ward-replay-synthetic.html`](design/ward-replay-synthetic.html).
-Open it in a browser; it needs no server and loads nothing from the internet.
+[`docs/design/ward-replay-api-synthetic.html`](design/ward-replay-api-synthetic.html).
+Its bundled preview is offline; its **Score via Lambda** button optionally
+scores the same synthetic vital signs through the configured Function URL.
 
 ## Make a page
 
@@ -48,6 +49,29 @@ Options: `--beds` (default 12, at most 24), `--septic-share` (default 0.3),
 - **No overwrite.** An existing output file is never replaced.
 - **API mode sends inputs only.** The label and record IDs are never sent to
   `/score`; the label is joined back locally for hindsight.
+
+## Optional live Lambda scoring from the page
+
+The page's **Score via Lambda** action fetches `/health` and `/model`, then
+posts each synthetic bed's hourly vitals to `/score`. It does not send labels,
+outcomes, or real record IDs. The generated `demo-*` identifiers isolate the
+replay from real patient IDs, but `/score` can still write synthetic alert
+events to the configured alert ledger.
+
+Host the page over HTTPS and configure the Function URL CORS policy to allow
+the exact page origin, `GET` and `POST`, and the `content-type` request header.
+The repository's Lambda template currently uses `AWS_IAM`; a browser page
+cannot safely SigV4-sign that request. Direct browser mode therefore requires
+an explicitly public Function URL as well as CORS. Never embed AWS credentials
+in the page. Until those server-side settings are in place, the bundled offline
+preview continues to work, but browser scoring will fail with a visible error.
+
+Check the page's inline JavaScript syntax with Node.js:
+
+```bash
+sed -n '/^<script>$/,/^<\/script>$/p' docs/design/ward-replay-api-synthetic.html \
+    | sed '1d;$d' | node --check
+```
 
 ## How to read it
 
