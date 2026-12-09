@@ -10,6 +10,40 @@ for external evaluation.
 the model estimates that benchmark label, not a clinically validated six-hour
 risk.
 
+## Demo: the ICU ward screen (hospital → API → alert)
+
+This is what a care team would see. Each bed is scored every ICU hour by
+sending its record to the scoring API (`POST /score`, one request per bed,
+the way a hospital's integration engine would call it). A bed turns amber when
+its risk crosses the threshold, an alert is sent to the feed on the right, and
+the same bed stays quiet for 6 hours (cooldown).
+
+![ICU ward replay: 12 beds scored hourly through the scoring API](docs/design/ward-replay-api-synthetic.png)
+
+- **Open the interactive page:**
+  [`docs/design/ward-replay-api-synthetic.html`](docs/design/ward-replay-api-synthetic.html).
+  Download it and open it in any browser (no server or internet needed), then
+  press **Play** or drag the hour slider. Tick **Show outcomes (hindsight)** to
+  see which beds really became septic.
+- **What it uses:** invented (synthetic) patients and a random forest with the
+  final v9 settings, trained on synthetic data and served by our FastAPI
+  scoring service. It shows the software working end to end; it is not
+  evidence of clinical performance. Real patient pages are never committed.
+- **Rebuild it through the API yourself:**
+
+```bash
+python -m pip install -e ".[serve]"
+python -m sepsis_warning demo --data data/synthetic --output artifacts/demo --numpy-models-only
+python -m sepsis_warning serve --model artifacts/demo/model.joblib &      # scoring API on :8000
+python -m sepsis_warning ward --api-url http://127.0.0.1:8000 --data data/synthetic \
+    --output artifacts/ward/ward-api.html                                  # every bed-hour goes through the API
+# (on synthetic data the demo may select a different model than the committed page)
+```
+
+  The same `ward --api-url ... --sign` command can point at the deployed AWS
+  endpoint (IAM-signed). More detail: [ICU ward replay](docs/ward-replay.md),
+  [serving](docs/serving.md).
+
 ## Quick start
 
 Python 3.12 or newer:
