@@ -20,6 +20,7 @@ the same bed stays quiet for 6 hours (cooldown).
 
 ![ICU ward replay: 12 beds scored hourly through the scoring API](docs/design/ward-replay-api-synthetic.png)
 
+  Demo UI on AWS - http://13.236.10.218:8080
 - **Open the interactive page:**
   [`docs/design/ward-replay-api-synthetic.html`](docs/design/ward-replay-api-synthetic.html).
   Download it and open it in any browser (no server or internet needed), then
